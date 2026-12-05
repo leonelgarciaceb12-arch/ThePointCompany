@@ -1074,6 +1074,17 @@ export async function createProduct(input: {
 
 const flavorCategories = new Set(["Vapes Descartables", "Vapers Descartables", "Esencias", "Silicone Cases", "Body Splash"]);
 const isFlavorCategory = (category: string) => flavorCategories.has(String(category || "").trim());
+const variantNoun = (category?: string) => {
+  switch (String(category || "").trim()) {
+    case "Vapers Descartables": return "color";
+    case "Silicone Cases": return "modelo";
+    case "Body Splash": return "fragancia";
+    case "Vapes Descartables":
+    case "Esencias": return "sabor";
+    default: return "variante";
+  }
+};
+const variantSelection = (category?: string) => variantNoun(category) === "fragancia" ? "una fragancia" : `un ${variantNoun(category)}`;
 async function syncProductFlavorStock(tx: any, productId: number, userId?: number) {
   const rows = await tx.select({ total: sql<number>`coalesce(sum(${productFlavors.stock}), 0)` }).from(productFlavors).where(and(eq(productFlavors.productId, productId), eq(productFlavors.active, true)));
   await tx.update(products).set({ stock: Number(rows[0]?.total || 0), updatedBy: userId }).where(eq(products.id, productId));
@@ -1298,10 +1309,10 @@ export async function updateSale(
           const activeFlavors = isFlavorCategory(product.category)
             ? await tx.select({ id: productFlavors.id }).from(productFlavors).where(and(eq(productFlavors.productId, product.id), eq(productFlavors.active, true)))
             : [];
-          if (activeFlavors.length && !item.flavorId) throw new Error(`Seleccioná un sabor para ${product.name}`);
+          if (activeFlavors.length && !item.flavorId) throw new Error(`Seleccioná ${variantSelection(product.category)} para ${product.name}`);
           if (item.flavorId) {
             const flavor = (await tx.select().from(productFlavors).where(and(eq(productFlavors.id, item.flavorId), eq(productFlavors.productId, product.id), eq(productFlavors.active, true))).limit(1))[0];
-            if (!flavor || flavor.stock < item.quantity) throw new Error(`Stock insuficiente para el sabor seleccionado de ${product.name}`);
+            if (!flavor || flavor.stock < item.quantity) throw new Error(`Stock insuficiente para la selección de ${variantSelection(product.category)} de ${product.name}`);
             await tx.update(productFlavors).set({ stock: sql`${productFlavors.stock} - ${item.quantity}`, updatedBy: input.userId }).where(eq(productFlavors.id, flavor.id));
             await syncProductFlavorStock(tx, product.id, input.userId);
           } else {
@@ -1551,7 +1562,7 @@ export async function createSale(input: {
         const activeFlavors = isFlavorCategory(product.category)
           ? await tx.select({ id: productFlavors.id }).from(productFlavors).where(and(eq(productFlavors.productId, product.id), eq(productFlavors.active, true)))
           : [];
-        if (activeFlavors.length && !item.flavorId) throw new Error(`Seleccioná un sabor para ${product.name}`);
+        if (activeFlavors.length && !item.flavorId) throw new Error(`Seleccioná ${variantSelection(product.category)} para ${product.name}`);
         if (item.flavorId) {
           if (!flavorCategories.has(product.category)) throw new Error("Ese producto no admite variantes");
           const flavor = (await tx.select().from(productFlavors).where(and(eq(productFlavors.id, item.flavorId), eq(productFlavors.productId, product.id))).limit(1))[0];

@@ -75,6 +75,21 @@ const dateLabel = (value?: unknown) => {
     : "—";
 };
 const flavorCategory = (category?: unknown) => ["Vapes Descartables", "Vapers Descartables", "Esencias", "Silicone Cases", "Body Splash"].includes(String(category || ""));
+const variantNoun = (category?: unknown) => {
+  switch (String(category || "")) {
+    case "Vapers Descartables": return "color";
+    case "Silicone Cases": return "modelo";
+    case "Body Splash": return "fragancia";
+    case "Vapes Descartables":
+    case "Esencias": return "sabor";
+    default: return "variante";
+  }
+};
+const variantNounCapitalized = (category?: unknown) => {
+  const noun = variantNoun(category);
+  return noun.charAt(0).toUpperCase() + noun.slice(1);
+};
+const variantSelection = (category?: unknown) => variantNoun(category) === "fragancia" ? "una fragancia" : `un ${variantNoun(category)}`;
 const variantsForProduct = (product: any, allFlavors: any[] = []) =>
   Array.isArray(product?.variants)
     ? product.variants
@@ -528,7 +543,7 @@ function SaleForm({
           if (paymentStatus === "partial" && !customerName.trim())
             return toast.error("Indicá el cliente que queda como deudor");
           if (prepared.some(item => item.selected && flavorCategory(item.selected.category) && (!item.selectedFlavor || item.quantity > Number(item.selectedFlavor.stock))))
-            return toast.error("Seleccioná un sabor válido y no superes su stock disponible");
+            return toast.error("Seleccioná una variante válida y no superes su stock disponible");
           createSale.mutate({
             date: saleDate,
             channel,
@@ -660,9 +675,9 @@ function SaleForm({
                 </label>
                 {selected && flavorCategory(selected.category) && (
                   <label>
-                    Sabor / variante
+                    {variantNounCapitalized(selected.category)} / variante
                     <select value={line.flavorId} onChange={e => updateLine(index, { flavorId: e.target.value })}>
-                      <option value="">Seleccioná un sabor</option>
+                      <option value="">Seleccioná {variantSelection(selected.category)}</option>
                       {variantsForProduct(selected, flavors.data || []).map((f: any) => <option key={f.id} value={f.id}>{f.name} · {f.stock} disponibles</option>)}
                     </select>
                     {prepared[index].selectedFlavor && <small className="conversion-note">Stock disponible: {prepared[index].selectedFlavor.stock} unidades</small>}
@@ -1014,7 +1029,7 @@ function SaleEditForm({
                 const product = products.find(p => String(p.id) === value);
                 updateItem(index, { productId: value, flavorId: "", fromInventory: Boolean(product), description: product?.name || item.description, unitCost: product ? String(product.cost) : item.unitCost });
               }}><option value="">Venta manual / externa</option>{visibleEditProducts(index).map(product => <option key={product.id} value={product.id}>{product.name} · stock {product.stock}</option>)}</select></label>
-              {products.find(p => String(p.id) === item.productId) && (flavorCategory(products.find(p => String(p.id) === item.productId)?.category) || variantsForProduct(products.find(p => String(p.id) === item.productId), flavors.data || []).length > 0) && <label>Variante<select value={item.flavorId} onChange={e => updateItem(index, { flavorId: e.target.value })}><option value="">Seleccioná una variante</option>{variantsForProduct(products.find(p => String(p.id) === item.productId), flavors.data || []).map((f: any) => <option key={f.id} value={f.id}>{f.name} · {f.stock} disponibles</option>)}</select></label>}
+              {products.find(p => String(p.id) === item.productId) && (flavorCategory(products.find(p => String(p.id) === item.productId)?.category) || variantsForProduct(products.find(p => String(p.id) === item.productId), flavors.data || []).length > 0) && <label>{variantNounCapitalized(products.find(p => String(p.id) === item.productId)?.category)}<select value={item.flavorId} onChange={e => updateItem(index, { flavorId: e.target.value })}><option value="">Seleccioná {variantSelection(products.find(p => String(p.id) === item.productId)?.category)}</option>{variantsForProduct(products.find(p => String(p.id) === item.productId), flavors.data || []).map((f: any) => <option key={f.id} value={f.id}>{f.name} · {f.stock} disponibles</option>)}</select></label>}
               <div className="form-grid">
                 <label>Descripción<input value={item.description} onChange={e => updateItem(index, { description: e.target.value })} /></label>
                 <label>Cantidad<input type="number" min="1" step="1" value={item.quantity} onChange={e => updateItem(index, { quantity: e.target.value })} /></label>
@@ -3032,9 +3047,9 @@ function InventoryView({
   onDone: () => void;
 }) {
   const flavors = trpc.business.allProductFlavors.useQuery(undefined, { staleTime: 0 });
-  const createFlavor = trpc.business.createProductFlavor.useMutation({ onSuccess: () => { flavors.refetch(); onDone(); toast.success("Sabor agregado"); }, onError: e => toast.error(e.message) });
-  const updateFlavor = trpc.business.updateProductFlavor.useMutation({ onSuccess: () => { flavors.refetch(); onDone(); toast.success("Sabor actualizado"); }, onError: e => toast.error(e.message) });
-  const archiveFlavor = trpc.business.archiveProductFlavor.useMutation({ onSuccess: () => { flavors.refetch(); onDone(); toast.success("Sabor archivado"); }, onError: e => toast.error(e.message) });
+  const createFlavor = trpc.business.createProductFlavor.useMutation({ onSuccess: () => { flavors.refetch(); onDone(); toast.success("Variante agregada"); }, onError: e => toast.error(e.message) });
+  const updateFlavor = trpc.business.updateProductFlavor.useMutation({ onSuccess: () => { flavors.refetch(); onDone(); toast.success("Variante actualizada"); }, onError: e => toast.error(e.message) });
+  const archiveFlavor = trpc.business.archiveProductFlavor.useMutation({ onSuccess: () => { flavors.refetch(); onDone(); toast.success("Variante archivada"); }, onError: e => toast.error(e.message) });
   const remove = trpc.business.deleteProduct.useMutation({
     onSuccess: r => {
       toast.success(
@@ -3106,11 +3121,11 @@ function InventoryView({
             </div>
             {(flavorCategory(p.category) || variantsForProduct(p, flavors.data || []).length > 0) && (
               <div className="flavor-stock-panel">
-                <div className="flavor-panel-head"><strong>Variantes</strong><button className="text-button" onClick={() => { const name = prompt("Nombre de la variante"); if (!name?.trim()) return; const value = prompt("Stock disponible", "0"); createFlavor.mutate({ productId: p.id, name: name.trim(), stock: Math.max(0, Number(value || 0)) }); }}><Plus size={13} /> Agregar</button></div>
+                <div className="flavor-panel-head"><strong>Variantes</strong><button className="text-button" onClick={() => { const noun = variantNoun(p.category); const name = prompt(`Nombre del ${noun}`); if (!name?.trim()) return; const value = prompt("Stock disponible", "0"); createFlavor.mutate({ productId: p.id, name: name.trim(), stock: Math.max(0, Number(value || 0)) }); }}><Plus size={13} /> Agregar</button></div>
                 {variantsForProduct(p, flavors.data || []).map((f: any) => (
-                  <div className="flavor-row" key={f.id}><span>{f.name}</span><strong>{f.stock}</strong><button className="text-button" onClick={() => { const value = prompt(`Stock para ${f.name}`, String(f.stock)); if (value !== null) updateFlavor.mutate({ id: f.id, name: f.name, stock: Math.max(0, Number(value)), minStock: f.minStock, notes: f.notes || undefined, active: true }); }}><Pencil size={12} /></button><button className="text-button danger-text" onClick={() => { if (confirmDelete(`el sabor ${f.name}`)) archiveFlavor.mutate({ id: f.id }); }}><Trash2 size={12} /></button></div>
+                  <div className="flavor-row" key={f.id}><span>{f.name}</span><strong>{f.stock}</strong><button className="text-button" onClick={() => { const value = prompt(`Stock para ${f.name}`, String(f.stock)); if (value !== null) updateFlavor.mutate({ id: f.id, name: f.name, stock: Math.max(0, Number(value)), minStock: f.minStock, notes: f.notes || undefined, active: true }); }}><Pencil size={12} /></button><button className="text-button danger-text" onClick={() => { if (confirmDelete(`la variante ${f.name}`)) archiveFlavor.mutate({ id: f.id }); }}><Trash2 size={12} /></button></div>
                 ))}
-                {!variantsForProduct(p, flavors.data || []).length && <small className="muted">Sin variantes cargadas; agregalas para vender por modelo, aroma o sabor.</small>}
+                {!variantsForProduct(p, flavors.data || []).length && <small className="muted">Sin variantes cargadas; agregalas para vender por color, modelo, fragancia o sabor.</small>}
               </div>
             )}
             <div className="card-actions">
