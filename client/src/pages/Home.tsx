@@ -2916,12 +2916,21 @@ function SalesView({
   onDone: () => void;
 }) {
   const [page, setPage] = useState(1);
+  const [expandedSales, setExpandedSales] = useState<Set<number>>(new Set());
   const pageSize = 50;
   const pageCount = Math.max(1, Math.ceil(sales.length / pageSize));
   useEffect(() => {
     if (page > pageCount) setPage(pageCount);
   }, [page, pageCount]);
   const visibleSales = sales.slice((page - 1) * pageSize, page * pageSize);
+  const toggleSale = (saleId: number) => {
+    setExpandedSales(current => {
+      const next = new Set(current);
+      if (next.has(saleId)) next.delete(saleId);
+      else next.add(saleId);
+      return next;
+    });
+  };
   const remove = trpc.business.deleteSale.useMutation({
     onSuccess: () => {
       toast.success("Venta eliminada y stock reconciliado");
@@ -2946,7 +2955,7 @@ function SalesView({
       </div>
       <div className="panel table-panel">
         <div className="table-scroll">
-          <table>
+          <table className="sales-table">
             <thead>
               <tr>
                 <th>Fecha</th>
@@ -2959,11 +2968,43 @@ function SalesView({
               </tr>
             </thead>
             <tbody>
-              {visibleSales.map(s => (
+              {visibleSales.map(s => {
+                const items = Array.isArray(s.items) ? s.items : [];
+                const itemLabels = items.map((item: any) => {
+                  const variant = item.flavorName ? ` · ${item.flavorName}` : "";
+                  return `${item.quantity || 1} ${item.description || "Producto"}${variant}`;
+                });
+                const description = itemLabels.length
+                  ? itemLabels.join(" · ")
+                  : s.notes || "Sin descripción";
+                const canExpand = description.length > 92 || itemLabels.length > 1;
+                const expanded = expandedSales.has(s.id);
+                return (
                 <tr key={s.id}>
                   <td>{dateLabel(s.saleDate)}</td>
-                  <td>
-                    <strong>{s.notes || "Sin descripción"}</strong>
+                  <td className="sale-description-cell">
+                    <strong className={expanded ? "sale-description-expanded" : "sale-description-preview"}>
+                      {description}
+                    </strong>
+                    {canExpand && (
+                      <button
+                        type="button"
+                        className="sale-detail-toggle"
+                        onClick={() => toggleSale(s.id)}
+                      >
+                        {expanded ? "Ver menos" : "Ver más detalle"}
+                      </button>
+                    )}
+                    {expanded && items.length > 0 && (
+                      <div className="sale-detail-list">
+                        {items.map((item: any) => (
+                          <div key={item.id}>
+                            <span>{item.quantity || 1} × {item.description || "Producto"}</span>
+                            {item.flavorName && <small>{item.flavorName}</small>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </td>
                   <td>
                     <strong>{s.customerName || "Venta sin cliente"}</strong>
@@ -2990,7 +3031,8 @@ function SalesView({
                     />
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

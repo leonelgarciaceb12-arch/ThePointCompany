@@ -860,6 +860,7 @@ export async function listSales(limit?: number) {
       id: saleItems.id,
       productId: saleItems.productId,
       flavorId: saleItems.flavorId,
+      flavorName: productFlavors.name,
       description: saleItems.description,
       quantity: saleItems.quantity,
       unitPrice: saleItems.unitPrice,
@@ -868,6 +869,7 @@ export async function listSales(limit?: number) {
       costKnown: saleItems.costKnown,
     })
     .from(saleItems)
+    .leftJoin(productFlavors, eq(saleItems.flavorId, productFlavors.id))
     .where(
       inArray(
         saleItems.saleId,
@@ -879,7 +881,8 @@ export async function listSales(limit?: number) {
   const itemsBySale = new Map<number, typeof itemRows>();
   for (const item of itemRows) {
     const values = descriptions.get(item.saleId) ?? [];
-    const label = `${item.quantity || 1} ${item.description}`.trim();
+    const variant = item.flavorName ? ` · ${item.flavorName}` : "";
+    const label = `${item.quantity || 1} ${item.description}${variant}`.trim();
     if (label && !values.includes(label)) values.push(label);
     descriptions.set(item.saleId, values);
     const items = itemsBySale.get(item.saleId) ?? [];
@@ -898,6 +901,7 @@ export async function listSales(limit?: number) {
       id: item.id,
       productId: item.productId,
       flavorId: item.flavorId,
+      flavorName: item.flavorName,
       description: item.description,
       quantity: item.quantity,
       unitPrice: Number(item.unitPrice || 0),
