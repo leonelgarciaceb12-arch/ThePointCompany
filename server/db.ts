@@ -1676,6 +1676,7 @@ export async function createSale(input: {
       if (product && item.fromInventory) {
         if (item.flavorId) {
           await tx.update(productFlavors).set({ stock: sql`${productFlavors.stock} - ${item.quantity}`, updatedBy: input.userId }).where(and(eq(productFlavors.id, item.flavorId), eq(productFlavors.productId, product.id)));
+          await syncProductFlavorStock(tx, product.id, input.userId);
         } else {
           await tx.update(products).set({ stock: product.stock - item.quantity, updatedBy: input.userId }).where(eq(products.id, product.id));
         }
