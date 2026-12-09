@@ -17,6 +17,7 @@ function SharedAccess() {
   const login = trpc.auth.sharedLogin.useMutation({
     onSuccess: async () => {
       await utils.auth.me.invalidate();
+      await utils.business.invalidate();
       toast.success("Acceso habilitado");
     },
     onError: error => toast.error(error.message || "No se pudo validar la contraseña"),

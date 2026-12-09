@@ -1956,6 +1956,11 @@ export default function Home() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Todas");
   const [period, setPeriod] = useState<PeriodKey>("month");
+  const auth = trpc.auth.me.useQuery(undefined, {
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
   const range = useMemo(() => {
     if (period === "all") return { from: undefined, to: undefined };
     const currentDay = dateKeyInArgentina();
@@ -1970,7 +1975,13 @@ export default function Home() {
       to: end,
     };
   }, [period]);
-  const queryOptions = { staleTime: 120000, refetchOnWindowFocus: false };
+  const queryOptions = {
+    staleTime: 120000,
+    refetchOnWindowFocus: true,
+    refetchOnMount: "always" as const,
+    retry: 2,
+    enabled: Boolean(auth.data),
+  };
   const dash = trpc.business.dashboard.useQuery(range, {
     ...queryOptions,
     refetchOnWindowFocus: true,
@@ -1998,7 +2009,6 @@ export default function Home() {
   );
   const ads = trpc.business.ads.useQuery(undefined, queryOptions);
   const adsSpendHistory = trpc.business.adsSpendHistory.useQuery(undefined, queryOptions);
-  const auth = trpc.auth.me.useQuery(undefined, queryOptions);
   const refresh = () => {
     dash.refetch();
     products.refetch();
