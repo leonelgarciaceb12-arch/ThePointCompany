@@ -74,9 +74,9 @@ const dateLabel = (value?: unknown) => {
       })
     : "—";
 };
-const flavorCategory = (category?: unknown) => ["Vapes Descartables", "Vapers Descartables", "Vapers Recargables", "Esencias", "Silicone Cases", "Body Splash"].includes(String(category || ""));
+const flavorCategory = (category?: unknown) => ["Vapes Descartables", "Vapers Descartables", "Vapers Recargables", "Esencias", "Silicone Cases", "Body Splash"].includes(String(category || "").trim());
 const variantNoun = (category?: unknown) => {
-  switch (String(category || "")) {
+  switch (String(category || "").trim()) {
     case "Vapers Descartables":
     case "Vapers Recargables": return "color";
     case "Silicone Cases": return "modelo";
@@ -428,7 +428,7 @@ function SaleForm({
     staleTime: 240000,
   });
   const usdtRate = Number(rates.data?.usdt?.price || 0);
-  const flavors = trpc.business.allProductFlavors.useQuery(undefined, { staleTime: 60000 });
+  const flavors = trpc.business.allProductFlavors.useQuery(undefined, { staleTime: 0, refetchOnMount: true });
   const createSale = trpc.business.createSale.useMutation({
     onSuccess: r => {
       toast.success(
@@ -727,9 +727,9 @@ function SaleForm({
                     }
                   />
                 </label>
-                {selected && flavorCategory(selected.category) && (
+                {selected && (flavorCategory(selected.category) || variantsForProduct(selected, flavors.data || []).length > 0) && (
                   <label>
-                    {variantNounCapitalized(selected.category)} / variante
+                    {String(selected.category || "").trim() === "Vapers Recargables" ? "Color del vaper" : `${variantNounCapitalized(selected.category)} / variante`}
                     <select value={line.flavorId} onChange={e => updateLine(index, { flavorId: e.target.value })}>
                       <option value="">Seleccioná {variantSelection(selected.category)}</option>
                       {variantsForProduct(selected, flavors.data || []).map((f: any) => <option key={f.id} value={f.id}>{f.name} · {f.stock} disponibles</option>)}
