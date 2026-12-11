@@ -1076,11 +1076,12 @@ export async function createProduct(input: {
   return Number(result[0].insertId);
 }
 
-const flavorCategories = new Set(["Vapes Descartables", "Vapers Descartables", "Esencias", "Silicone Cases", "Body Splash"]);
+const flavorCategories = new Set(["Vapes Descartables", "Vapers Descartables", "Vapers Recargables", "Esencias", "Silicone Cases", "Body Splash"]);
 const isFlavorCategory = (category: string) => flavorCategories.has(String(category || "").trim());
 const variantNoun = (category?: string) => {
   switch (String(category || "").trim()) {
-    case "Vapers Descartables": return "color";
+    case "Vapers Descartables":
+    case "Vapers Recargables": return "color";
     case "Silicone Cases": return "modelo";
     case "Body Splash": return "fragancia";
     case "Vapes Descartables":

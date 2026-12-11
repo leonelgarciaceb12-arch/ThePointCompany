@@ -74,10 +74,11 @@ const dateLabel = (value?: unknown) => {
       })
     : "—";
 };
-const flavorCategory = (category?: unknown) => ["Vapes Descartables", "Vapers Descartables", "Esencias", "Silicone Cases", "Body Splash"].includes(String(category || ""));
+const flavorCategory = (category?: unknown) => ["Vapes Descartables", "Vapers Descartables", "Vapers Recargables", "Esencias", "Silicone Cases", "Body Splash"].includes(String(category || ""));
 const variantNoun = (category?: unknown) => {
   switch (String(category || "")) {
-    case "Vapers Descartables": return "color";
+    case "Vapers Descartables":
+    case "Vapers Recargables": return "color";
     case "Silicone Cases": return "modelo";
     case "Body Splash": return "fragancia";
     case "Vapes Descartables":
@@ -416,6 +417,7 @@ function SaleForm({
   const [customerId, setCustomerId] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
+  const [bulkText, setBulkText] = useState("");
   const [channel, setChannel] = useState("WhatsApp");
   const [paymentStatus, setPaymentStatus] = useState<"paid" | "partial">(
     "paid"
@@ -516,6 +518,42 @@ function SaleForm({
       setCustomerSearch(customer.name);
     }
   };
+  const parseBulkSale = () => {
+    const parsed: SaleLine[] = [];
+    const activeProducts = products.filter(product => product.active !== false);
+    for (const raw of bulkText.split(/\r?\n/).map(value => value.trim()).filter(Boolean)) {
+      const cleaned = raw.replace(/^[-*•\s]+/, "");
+      const quantityMatch = cleaned.match(/^(\d+)\s*(?:x|×)?\s*/i);
+      const quantity = quantityMatch ? quantityMatch[1] : "1";
+      let remainder = quantityMatch ? cleaned.slice(quantityMatch[0].length).trim() : cleaned;
+      const priceMatch = remainder.match(/(?:\||\s)(?:US?D\s*)?\$?\s*(\d+(?:[.,]\d+)?)\s*(?:USD|U\$S|d[oó]lares?)?\s*(?:c\/u|cada uno)?\s*$/i);
+      const price = priceMatch ? priceMatch[1].replace(",", ".") : "";
+      if (priceMatch) remainder = remainder.slice(0, priceMatch.index).trim().replace(/[|:-]\s*$/, "").trim();
+      const normalized = remainder.toLocaleLowerCase("es-AR");
+      const selected = [...activeProducts].sort((a, b) => String(b.name).length - String(a.name).length).find(product => {
+        const name = String(product.name).toLocaleLowerCase("es-AR");
+        const shortName = name.replace(/\s*\([^)]*\)/g, "").trim();
+        return normalized.includes(name) || (shortName.length >= 8 && normalized.includes(shortName));
+      });
+      if (!selected) {
+        parsed.push({ ...emptyLine(), quantity, description: remainder, unitPrice: price });
+        continue;
+      }
+      const productName = String(selected.name);
+      const normalizedProductName = productName.toLocaleLowerCase("es-AR");
+      const shortProductName = normalizedProductName.replace(/\s*\([^)]*\)/g, "").trim();
+      const matchedName = normalized.includes(normalizedProductName) ? normalizedProductName : shortProductName;
+      const productIndex = normalized.indexOf(matchedName);
+      const variantText = remainder.slice(productIndex + matchedName.length).trim().replace(/^[|:–-]+\s*/, "");
+      const productVariants = variantsForProduct(selected, flavors.data || []);
+      const variant = [...productVariants].sort((a: any, b: any) => String(b.name).length - String(a.name).length).find((item: any) => variantText.toLocaleLowerCase("es-AR").includes(String(item.name).toLocaleLowerCase("es-AR")));
+      parsed.push({ ...emptyLine(), productId: String(selected.id), flavorId: variant ? String(variant.id) : "", quantity, description: productName, unitPrice: price });
+    }
+    if (!parsed.length) return toast.error("Pegá al menos una línea de venta para analizar");
+    setLines(parsed);
+    setProductSearch(Object.fromEntries(parsed.map((line, index) => [index, products.find(product => String(product.id) === line.productId)?.name || ""])));
+    toast.success(`${parsed.length} línea${parsed.length === 1 ? "" : "s"} interpretada${parsed.length === 1 ? "" : "s"}. Revisá y guardá la venta.`);
+  };
   return (
     <Modal title="Cargar venta" onClose={onClose} wide>
       <form
@@ -590,6 +628,22 @@ function SaleForm({
             Agregá varias líneas del inventario o mercadería externa. Cada
             producto propio descuenta stock y conserva su costo histórico.
           </small>
+        </div>
+        <div className="bulk-sale-import">
+          <label>
+            Cargar venta desde texto
+            <span className="muted"> (una línea por producto; admite cantidad, variante y precio)</span>
+            <textarea
+              value={bulkText}
+              onChange={e => setBulkText(e.target.value)}
+              placeholder={'Ejemplo:\n2 Elfbar EbCreate Bc Pro 40K | Black Mint | 9,5 USD c/u\n1 Vaporesso Vibe Se | Rojo | 7,4 USD'}
+              rows={4}
+            />
+          </label>
+          <button type="button" className="button secondary" onClick={parseBulkSale} disabled={!bulkText.trim()}>
+            Analizar texto y cargar líneas
+          </button>
+          <small className="conversion-note">El análisis no guarda automáticamente: primero podés revisar productos, variantes, cantidades y precios.</small>
         </div>
         <div className="sale-lines">
           {lines.map((line, index) => {
