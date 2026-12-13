@@ -1551,9 +1551,11 @@ export async function createSale(input: {
       cost: number;
       itemCostKnown: boolean;
       product?: typeof products.$inferSelect;
+      decantBottleDeduction: number;
     }> = [];
     for (const item of input.items) {
       let product;
+      let decantBottleDeduction = item.quantity;
       if (item.fromInventory && !item.productId)
         throw new Error("Una venta desde inventario necesita un producto");
       if (item.fromInventory && item.productId) {
@@ -1564,6 +1566,16 @@ export async function createSale(input: {
           .limit(1);
         product = rows[0];
         if (!product) throw new Error("Producto de inventario no encontrado");
+        const decantMatch = item.description.match(/\[DECANT:(\d+(?:[.,]\d+)?)ML\]/i);
+        const decantMl = decantMatch ? Number(decantMatch[1].replace(",", ".")) : 0;
+        const bottleMatch = product.name.match(/(\d+(?:[.,]\d+)?)\s*ml/i);
+        const bottleMl = bottleMatch ? Number(bottleMatch[1].replace(",", ".")) : 0;
+        if (decantMl > 0 && !bottleMl) throw new Error(`No se pudo determinar el volumen del frasco de ${product.name}`);
+        const previousDecants = decantMl > 0
+          ? (await tx.select({ description: saleItems.description }).from(saleItems).where(and(eq(saleItems.productId, product.id), sql`${saleItems.description} like '%[DECANT:%'`))).reduce((sum, row) => { const m = row.description.match(/\[DECANT:(\d+(?:[.,]\d+)?)ML\]/i); return sum + (m ? Number(m[1].replace(",", ".")) : 0); }, 0)
+          : 0;
+        decantBottleDeduction = decantMl > 0 ? Math.floor((previousDecants + decantMl) / bottleMl) - Math.floor(previousDecants / bottleMl) : item.quantity;
+        const effectiveDecantCost = decantMl > 0 ? Number(product.cost) * decantMl / bottleMl : Number(product.cost);
         const activeFlavors = isFlavorCategory(product.category)
           ? await tx.select({ id: productFlavors.id }).from(productFlavors).where(and(eq(productFlavors.productId, product.id), eq(productFlavors.active, true)))
           : [];
@@ -1573,18 +1585,20 @@ export async function createSale(input: {
           const flavor = (await tx.select().from(productFlavors).where(and(eq(productFlavors.id, item.flavorId), eq(productFlavors.productId, product.id))).limit(1))[0];
           if (!flavor || !flavor.active) throw new Error("Variante no encontrada o inactiva");
           if (flavor.stock < item.quantity) throw new Error(`Stock insuficiente para ${product.name} · ${flavor.name}`);
-        } else if (product.stock < item.quantity) {
+        } else if (product.stock < decantBottleDeduction) {
           throw new Error(`Stock insuficiente para ${product.name}`);
         }
       }
+      const decantMatch = item.description.match(/\[DECANT:(\d+(?:[.,]\d+)?)ML\]/i);
+      const decantMl = decantMatch ? Number(decantMatch[1].replace(",", ".")) : 0;
       const itemCostKnown = item.fromInventory || item.unitCost !== undefined;
-      const cost = itemCostKnown
-        ? (item.unitCost ?? (product ? Number(product.cost) : 0))
-        : 0;
+      const cost = decantMl > 0 && product
+        ? Number(product.cost) * decantMl / Number(product.name.match(/(\d+(?:[.,]\d+)?)\s*ml/i)?.[1]?.replace(",", ".") || 1)
+        : (itemCostKnown ? (item.unitCost ?? (product ? Number(product.cost) : 0)) : 0);
       total += item.unitPrice * item.quantity;
-      if (itemCostKnown) totalCost += cost * item.quantity;
+      if (itemCostKnown) totalCost += cost;
       else costKnown = false;
-      prepared.push({ item, cost, itemCostKnown, product });
+      prepared.push({ item, cost, itemCostKnown, product, decantBottleDeduction: product && decantMl > 0 ? decantBottleDeduction : item.quantity });
     }
     const profit = costKnown ? total - totalCost : 0;
     const paidAmount =
@@ -1669,7 +1683,7 @@ export async function createSale(input: {
     });
     const saleId = Number(inserted[0].insertId);
     for (const p of prepared) {
-      const { item, cost, itemCostKnown, product } = p;
+      const { item, cost, itemCostKnown, product, decantBottleDeduction } = p;
       await tx.insert(saleItems).values({
         saleId,
         productId: product?.id,
@@ -1679,9 +1693,9 @@ export async function createSale(input: {
         unitPrice: toMoney(item.unitPrice),
         unitCost: toMoney(cost),
         total: toMoney(item.unitPrice * item.quantity),
-        costTotal: toMoney(cost * item.quantity),
+        costTotal: toMoney(cost),
         profit: itemCostKnown
-          ? toMoney((item.unitPrice - cost) * item.quantity)
+          ? toMoney(item.unitPrice * item.quantity - cost)
           : "0.00",
         costKnown: itemCostKnown,
         fromInventory: item.fromInventory,
@@ -1694,12 +1708,12 @@ export async function createSale(input: {
           await tx.update(productFlavors).set({ stock: sql`${productFlavors.stock} - ${item.quantity}`, updatedBy: input.userId }).where(and(eq(productFlavors.id, item.flavorId), eq(productFlavors.productId, product.id)));
           await syncProductFlavorStock(tx, product.id, input.userId);
         } else {
-          await tx.update(products).set({ stock: product.stock - item.quantity, updatedBy: input.userId }).where(eq(products.id, product.id));
+          if (decantBottleDeduction > 0) await tx.update(products).set({ stock: product.stock - decantBottleDeduction, updatedBy: input.userId }).where(eq(products.id, product.id));
         }
         await tx.insert(stockMovements).values({
           productId: product.id,
           type: "sale",
-          quantity: -item.quantity,
+          quantity: -decantBottleDeduction,
           unitCost: toMoney(cost),
           referenceId: saleId,
           createdBy: input.userId,

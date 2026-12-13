@@ -390,6 +390,8 @@ function SaleForm({
 }) {
   type SaleLine = {
     productId: string;
+    lineType: "product" | "decant";
+    decantMl: string;
     flavorId: string;
     quantity: string;
     description: string;
@@ -400,6 +402,8 @@ function SaleForm({
   };
   const emptyLine = (): SaleLine => ({
     productId: "",
+    lineType: "product",
+    decantMl: "",
     flavorId: "",
     quantity: "1",
     description: "",
@@ -444,19 +448,22 @@ function SaleForm({
   });
   const prepared = lines.map(line => {
     const selected = products.find(p => String(p.id) === line.productId);
+    const isDecant = line.lineType === "decant";
     const fromInventory = Boolean(selected);
-    const quantity = Math.max(0, Number(line.quantity || 0));
+    const quantity = isDecant ? 1 : Math.max(0, Number(line.quantity || 0));
     const unitPrice =
       line.priceCurrency === "ARS"
         ? usdtRate > 0
           ? Math.max(0, Number(line.priceArs || 0)) / usdtRate
           : 0
         : Math.max(0, Number(line.unitPrice || 0));
+    const bottleMl = selected ? Number(String(selected.name).match(/(\d+(?:[.,]\d+)?)\s*ml/i)?.[1]?.replace(",", ".") || 0) : 0;
+    const decantMl = isDecant ? Math.max(0, Number(line.decantMl || 0)) : 0;
     const unitCost = fromInventory
-      ? Number(selected.cost || 0)
+      ? (isDecant && bottleMl > 0 ? Number(selected.cost || 0) * decantMl / bottleMl : Number(selected.cost || 0))
       : Number(line.unitCost || 0);
     const selectedFlavor = variantsForProduct(selected, flavors.data || []).find((f: any) => String(f.id) === line.flavorId);
-    return { line, selected, selectedFlavor, fromInventory, quantity, unitPrice, unitCost };
+    return { line, selected, selectedFlavor, fromInventory, isDecant, bottleMl, decantMl, quantity, unitPrice, unitCost };
   });
   const filteredCustomers = customers.filter(customer =>
     `${customer.name} ${customer.phone || ""}`
@@ -560,7 +567,7 @@ function SaleForm({
         className="form-stack"
         onSubmit={e => {
           e.preventDefault();
-          if (!lines.length || prepared.some(item => item.quantity < 1))
+          if (!lines.length || prepared.some(item => item.quantity < 1 || (item.isDecant && (!item.selected || item.decantMl <= 0 || !item.bottleMl))))
             return toast.error("Cada línea debe tener una cantidad válida");
           if (
             prepared.some(
@@ -593,7 +600,9 @@ function SaleForm({
             items: prepared.map(item => ({
               productId: item.selected?.id,
               flavorId: item.selectedFlavor?.id,
-              description: item.line.description.trim() || item.selected.name,
+              description: item.isDecant
+                ? `${item.line.description.trim() || item.selected.name} [DECANT:${item.decantMl}ML]`
+                : item.line.description.trim() || item.selected.name,
               quantity: item.quantity,
               unitPrice: item.unitPrice,
               unitCost:
@@ -668,6 +677,14 @@ function SaleForm({
                   )}
                 </div>
                 <label>
+                  Tipo de línea
+                  <select value={line.lineType} onChange={e => updateLine(index, { lineType: e.target.value as "product" | "decant", flavorId: "" })}>
+                    <option value="product">Producto completo</option>
+                    <option value="decant">Decant</option>
+                  </select>
+                  {line.lineType === "decant" && <small className="conversion-note">Elegí el perfume de origen y los ml; el consumo queda registrado sin modificar la base.</small>}
+                </label>
+                <label>
                   Buscar producto del inventario{" "}
                   <span className="muted">
                     (podés escribir nombre o categoría)
@@ -737,7 +754,13 @@ function SaleForm({
                     {prepared[index].selectedFlavor && <small className="conversion-note">Stock disponible: {prepared[index].selectedFlavor.stock} unidades</small>}
                   </label>
                 )}
-                <div className="form-grid">
+                {line.lineType === "decant" ? (
+                  <label>
+                    Mililitros del decant
+                    <input type="number" min="0.1" step="0.1" value={line.decantMl} onChange={e => updateLine(index, { decantMl: e.target.value })} placeholder="Ej. 5" />
+                    {selected && prepared[index].bottleMl > 0 && <small className="conversion-note">Costo proporcional: {money(prepared[index].unitCost)} · consumo: {(prepared[index].decantMl / prepared[index].bottleMl * 100).toFixed(2)}% del frasco</small>}
+                  </label>
+                ) : <div className="form-grid">
                   <label>
                     Cantidad
                     <input
@@ -787,7 +810,7 @@ function SaleForm({
                       }
                     />
                   </label>
-                </div>
+                </div>}
                 {line.priceCurrency === "ARS" && (
                   <small className="conversion-note">
                     {usdtRate > 0
