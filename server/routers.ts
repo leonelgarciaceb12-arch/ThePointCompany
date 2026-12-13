@@ -56,6 +56,7 @@ const saleItem = z.object({
   flavorId: z.number().int().positive().optional(),
   description: z.string().min(1),
   quantity: z.number().int().positive(),
+  decantMl: z.number().positive().optional(),
   unitPrice: z.number().nonnegative(),
   unitCost: z.number().nonnegative().optional(),
   fromInventory: z.boolean().default(false),
@@ -66,7 +67,7 @@ const productInput = z.object({
   name: z.string().min(2),
   category: z.string().min(1),
   supplier: z.string().optional(),
-  stock: z.number().int().nonnegative(),
+  stock: z.number().nonnegative(),
   cost: z.number().nonnegative(),
   minStock: z.number().int().nonnegative().optional(),
 });
@@ -215,7 +216,7 @@ export const appRouter = router({
       .input(
         z.object({
           productId: z.number().int().positive(),
-          quantity: z.number().int(),
+          quantity: z.number(),
           type: z.enum(["purchase", "adjustment", "return"]),
           unitCost: z.number().nonnegative().optional(),
           notes: z.string().optional(),
