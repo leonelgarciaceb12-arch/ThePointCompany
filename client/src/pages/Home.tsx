@@ -390,6 +390,9 @@ function SaleForm({
 }) {
   type SaleLine = {
     productId: string;
+    lineType: "product" | "decant";
+    decantMl: string;
+    containerProductId: string;
     flavorId: string;
     quantity: string;
     description: string;
@@ -400,6 +403,9 @@ function SaleForm({
   };
   const emptyLine = (): SaleLine => ({
     productId: "",
+    lineType: "product",
+    decantMl: "",
+    containerProductId: "",
     flavorId: "",
     quantity: "1",
     description: "",
@@ -444,19 +450,23 @@ function SaleForm({
   });
   const prepared = lines.map(line => {
     const selected = products.find(p => String(p.id) === line.productId);
+    const isDecant = line.lineType === "decant";
     const fromInventory = Boolean(selected);
-    const quantity = Math.max(0, Number(line.quantity || 0));
+    const quantity = isDecant ? 1 : Math.max(0, Number(line.quantity || 0));
     const unitPrice =
       line.priceCurrency === "ARS"
         ? usdtRate > 0
           ? Math.max(0, Number(line.priceArs || 0)) / usdtRate
           : 0
         : Math.max(0, Number(line.unitPrice || 0));
+    const bottleMl = selected ? Number(String(selected.name).match(/(\d+(?:[.,]\d+)?)\s*ml/i)?.[1]?.replace(",", ".") || 0) : 0;
+    const decantMl = isDecant ? Math.max(0, Number(line.decantMl || 0)) : 0;
+    const containerProduct = products.find(p => String(p.id) === line.containerProductId);
     const unitCost = fromInventory
-      ? Number(selected.cost || 0)
+      ? (isDecant && bottleMl > 0 ? Number(selected.cost || 0) * decantMl / bottleMl + Number(containerProduct?.cost || 0) : Number(selected.cost || 0))
       : Number(line.unitCost || 0);
     const selectedFlavor = variantsForProduct(selected, flavors.data || []).find((f: any) => String(f.id) === line.flavorId);
-    return { line, selected, selectedFlavor, fromInventory, quantity, unitPrice, unitCost };
+    return { line, selected, containerProduct, selectedFlavor, fromInventory, isDecant, bottleMl, decantMl, quantity, unitPrice, unitCost };
   });
   const filteredCustomers = customers.filter(customer =>
     `${customer.name} ${customer.phone || ""}`
@@ -560,7 +570,7 @@ function SaleForm({
         className="form-stack"
         onSubmit={e => {
           e.preventDefault();
-          if (!lines.length || prepared.some(item => item.quantity < 1))
+          if (!lines.length || prepared.some(item => item.quantity < 1 || (item.isDecant && (!item.selected || !item.containerProduct || item.decantMl <= 0 || !item.bottleMl))))
             return toast.error("Cada línea debe tener una cantidad válida");
           if (
             prepared.some(
@@ -593,7 +603,9 @@ function SaleForm({
             items: prepared.map(item => ({
               productId: item.selected?.id,
               flavorId: item.selectedFlavor?.id,
-              description: item.line.description.trim() || item.selected.name,
+              description: item.isDecant
+                ? `${item.line.description.trim() || item.selected.name} [DECANT:${item.decantMl}ML][CONTAINER:${item.containerProduct.id}]`
+                : item.line.description.trim() || item.selected.name,
               quantity: item.quantity,
               unitPrice: item.unitPrice,
               unitCost:
@@ -629,22 +641,6 @@ function SaleForm({
             producto propio descuenta stock y conserva su costo histórico.
           </small>
         </div>
-        <div className="bulk-sale-import">
-          <label>
-            Cargar venta desde texto
-            <span className="muted"> (una línea por producto; admite cantidad, variante y precio)</span>
-            <textarea
-              value={bulkText}
-              onChange={e => setBulkText(e.target.value)}
-              placeholder={'Ejemplo:\n2 Elfbar EbCreate Bc Pro 40K | Black Mint | 9,5 USD c/u\n1 Vaporesso Vibe Se | Rojo | 7,4 USD'}
-              rows={4}
-            />
-          </label>
-          <button type="button" className="button secondary" onClick={parseBulkSale} disabled={!bulkText.trim()}>
-            Analizar texto y cargar líneas
-          </button>
-          <small className="conversion-note">El análisis no guarda automáticamente: primero podés revisar productos, variantes, cantidades y precios.</small>
-        </div>
         <div className="sale-lines">
           {lines.map((line, index) => {
             const selected = prepared[index].selected;
@@ -667,6 +663,14 @@ function SaleForm({
                     </button>
                   )}
                 </div>
+                <label>
+                  Tipo de línea
+                  <select value={line.lineType} onChange={e => updateLine(index, { lineType: e.target.value as "product" | "decant", flavorId: "" })}>
+                    <option value="product">Producto completo</option>
+                    <option value="decant">Decant</option>
+                  </select>
+                  {line.lineType === "decant" && <small className="conversion-note">Elegí el perfume de origen y los ml; el consumo queda registrado sin modificar la base.</small>}
+                </label>
                 <label>
                   Buscar producto del inventario{" "}
                   <span className="muted">
@@ -737,7 +741,22 @@ function SaleForm({
                     {prepared[index].selectedFlavor && <small className="conversion-note">Stock disponible: {prepared[index].selectedFlavor.stock} unidades</small>}
                   </label>
                 )}
-                <div className="form-grid">
+                {line.lineType === "decant" ? (
+                  <>
+                    <label>
+                      Mililitros del decant
+                      <input type="number" min="0.1" step="0.1" value={line.decantMl} onChange={e => updateLine(index, { decantMl: e.target.value })} placeholder="Ej. 5" />
+                    </label>
+                    <label>
+                      Envase utilizado
+                      <select value={line.containerProductId} onChange={e => updateLine(index, { containerProductId: e.target.value })}>
+                        <option value="">Seleccioná el envase</option>
+                        {products.filter(p => /decant\s*5\s*ml/i.test(String(p.name))).map(p => <option key={p.id} value={p.id}>{p.name} · {p.stock} disponibles · costo {money(p.cost)}</option>)}
+                      </select>
+                      {selected && prepared[index].bottleMl > 0 && <small className="conversion-note">Costo total: {money(prepared[index].unitCost)} · perfume: {(prepared[index].decantMl / prepared[index].bottleMl * 100).toFixed(2)}% + envase</small>}
+                    </label>
+                  </>
+                ) : <div className="form-grid">
                   <label>
                     Cantidad
                     <input
@@ -787,7 +806,7 @@ function SaleForm({
                       }
                     />
                   </label>
-                </div>
+                </div>}
                 {line.priceCurrency === "ARS" && (
                   <small className="conversion-note">
                     {usdtRate > 0
@@ -893,14 +912,6 @@ function SaleForm({
             onChange={e => setPhone(e.target.value)}
             placeholder="WhatsApp"
           />
-        </label>
-        <label>
-          Canal
-          <select value={channel} onChange={e => setChannel(e.target.value)}>
-            {channelOptions.map(option => (
-              <option key={option}>{option}</option>
-            ))}
-          </select>
         </label>
         <div className="sale-payment">
           <span className="eyebrow">Cobro de la venta</span>
@@ -1069,7 +1080,6 @@ function SaleEditForm({
       >
         <div className="form-grid">
           <label>Fecha<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
-          <label>Canal<select value={channel} onChange={e => setChannel(e.target.value)}>{channelOptions.map(option => <option key={option}>{option}</option>)}</select></label>
           <label>Estado de pago<select value={status} onChange={e => setStatus(e.target.value)}><option value="paid">Pago todo</option><option value="pending">A pagar / deudor</option></select></label>
         </div>
         <div className="sale-source-note"><strong>Ítems editables</strong><small>Podés cambiar producto, descripción, cantidad, precio y costo. Si cambiás un producto del inventario, el stock se recalcula.</small></div>
