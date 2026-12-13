@@ -66,15 +66,17 @@ const normalizedProductName = (name: unknown) =>
   String(name ?? "")
     .toLocaleLowerCase("es-AR")
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 const bottleVolumeMl = (name: unknown) => {
   const productName = normalizedProductName(name);
-  const explicit = productName.match(/(\d+(?:[.,]\d+)?)\s*ml/i);
-  if (explicit) return Number(explicit[1].replace(",", "."));
   const match = Object.entries(decantBottleVolumes).find(([key]) =>
     productName.includes(key)
   );
-  return match?.[1] || 0;
+  if (match) return match[1];
+  const explicit = productName.match(/(\d+(?:[.,]\d+)?)\s*ml/i);
+  return explicit ? Number(explicit[1].replace(",", ".")) : 0;
 };
 const ARGENTINA_TIME_ZONE = "America/Argentina/Buenos_Aires";
 const dateKeyInArgentina = (date = new Date()) => {

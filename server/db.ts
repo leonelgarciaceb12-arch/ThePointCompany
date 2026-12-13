@@ -277,13 +277,21 @@ function bottleVolumeMl(name: unknown) {
   const productName = String(name ?? "")
     .toLocaleLowerCase("es-AR")
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-  const explicit = productName.match(/(\d+(?:[.,]\d+)?)\s*ml/i);
-  if (explicit) return Number(explicit[1].replace(",", "."));
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
   const match = Object.entries(decantBottleVolumes).find(([key]) =>
     productName.includes(key)
   );
-  return match?.[1] || 0;
+  if (match) return match[1];
+  const explicit = productName.match(/(\d+(?:[.,]\d+)?)\s*ml/i);
+  return explicit ? Number(explicit[1].replace(",", ".")) : 0;
+}
+function realCapacityLabel(name: unknown) {
+  const original = String(name ?? "").trim();
+  const capacity = bottleVolumeMl(original);
+  if (!capacity || /\(\s*\d+(?:[.,]\d+)?\s*ml\s*\)/i.test(original)) return original;
+  return `${original} (${capacity}ml)`;
 }
 
 function normalizeIdentity(value: unknown) {
@@ -835,6 +843,7 @@ export async function listProducts(search?: string, category?: string) {
     .orderBy(asc(productFlavors.name));
   return rows.map(product => ({
     ...product,
+    name: realCapacityLabel(product.name),
     variants: flavorRows.filter(flavor => flavor.productId === product.id),
   }));
 }
