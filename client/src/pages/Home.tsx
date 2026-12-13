@@ -638,22 +638,6 @@ function SaleForm({
             producto propio descuenta stock y conserva su costo histórico.
           </small>
         </div>
-        <div className="bulk-sale-import">
-          <label>
-            Cargar venta desde texto
-            <span className="muted"> (una línea por producto; admite cantidad, variante y precio)</span>
-            <textarea
-              value={bulkText}
-              onChange={e => setBulkText(e.target.value)}
-              placeholder={'Ejemplo:\n2 Elfbar EbCreate Bc Pro 40K | Black Mint | 9,5 USD c/u\n1 Vaporesso Vibe Se | Rojo | 7,4 USD'}
-              rows={4}
-            />
-          </label>
-          <button type="button" className="button secondary" onClick={parseBulkSale} disabled={!bulkText.trim()}>
-            Analizar texto y cargar líneas
-          </button>
-          <small className="conversion-note">El análisis no guarda automáticamente: primero podés revisar productos, variantes, cantidades y precios.</small>
-        </div>
         <div className="sale-lines">
           {lines.map((line, index) => {
             const selected = prepared[index].selected;
@@ -917,14 +901,6 @@ function SaleForm({
             placeholder="WhatsApp"
           />
         </label>
-        <label>
-          Canal
-          <select value={channel} onChange={e => setChannel(e.target.value)}>
-            {channelOptions.map(option => (
-              <option key={option}>{option}</option>
-            ))}
-          </select>
-        </label>
         <div className="sale-payment">
           <span className="eyebrow">Cobro de la venta</span>
           <div className="segmented">
@@ -1092,7 +1068,6 @@ function SaleEditForm({
       >
         <div className="form-grid">
           <label>Fecha<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
-          <label>Canal<select value={channel} onChange={e => setChannel(e.target.value)}>{channelOptions.map(option => <option key={option}>{option}</option>)}</select></label>
           <label>Estado de pago<select value={status} onChange={e => setStatus(e.target.value)}><option value="paid">Pago todo</option><option value="pending">A pagar / deudor</option></select></label>
         </div>
         <div className="sale-source-note"><strong>Ítems editables</strong><small>Podés cambiar producto, descripción, cantidad, precio y costo. Si cambiás un producto del inventario, el stock se recalcula.</small></div>
