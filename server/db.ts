@@ -258,6 +258,33 @@ function toMoney(value: unknown) {
   return Number.isFinite(n) ? n.toFixed(2) : "0.00";
 }
 
+const decantBottleVolumes: Record<string, number> = {
+  "amber gold": 70,
+  "amber dubai": 90,
+  "hawas black": 85,
+  "hawas fire": 85,
+  "hawas for her": 85,
+  "hawas verde": 95,
+  "9pm elixir": 75,
+  "9am": 95,
+  "khamra black": 95,
+  dukhan: 75,
+  qahwa: 85,
+  scandal: 55,
+};
+function bottleVolumeMl(name: unknown) {
+  const productName = String(name ?? "")
+    .toLocaleLowerCase("es-AR")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  const explicit = productName.match(/(\d+(?:[.,]\d+)?)\s*ml/i);
+  if (explicit) return Number(explicit[1].replace(",", "."));
+  const match = Object.entries(decantBottleVolumes).find(([key]) =>
+    productName.includes(key)
+  );
+  return match?.[1] || 0;
+}
+
 function normalizeIdentity(value: unknown) {
   return String(value ?? "")
     .trim()
@@ -1576,8 +1603,7 @@ export async function createSale(input: {
         containerProduct = containerMatch ? (await tx.select().from(products).where(eq(products.id, Number(containerMatch[1]))).limit(1))[0] : undefined;
         if (decantMl > 0 && !containerProduct) throw new Error("Seleccioná un envase de 5 ml para el decant");
         if (containerProduct && Number(containerProduct.stock) < 1) throw new Error(`Stock insuficiente para ${containerProduct.name}`);
-        const bottleMatch = product.name.match(/(\d+(?:[.,]\d+)?)\s*ml/i);
-        const bottleMl = bottleMatch ? Number(bottleMatch[1].replace(",", ".")) : 0;
+        const bottleMl = bottleVolumeMl(product.name);
         if (decantMl > 0 && !bottleMl) throw new Error(`No se pudo determinar el volumen del frasco de ${product.name}`);
         const previousDecants = decantMl > 0
           ? (await tx.select({ description: saleItems.description }).from(saleItems).where(and(eq(saleItems.productId, product.id), sql`${saleItems.description} like '%[DECANT:%'`))).reduce((sum, row) => { const m = row.description.match(/\[DECANT:(\d+(?:[.,]\d+)?)ML\]/i); return sum + (m ? Number(m[1].replace(",", ".")) : 0); }, 0)
@@ -1599,7 +1625,7 @@ export async function createSale(input: {
       }
       const itemCostKnown = item.fromInventory || item.unitCost !== undefined;
       const perfumeCost = decantMl > 0 && product
-        ? Number(product.cost) * decantMl / Number(product.name.match(/(\d+(?:[.,]\d+)?)\s*ml/i)?.[1]?.replace(",", ".") || 1)
+        ? Number(product.cost) * decantMl / (bottleVolumeMl(product.name) || 1)
         : 0;
       const cost = decantMl > 0 && product
         ? perfumeCost + Number(containerProduct?.cost || 0)

@@ -47,6 +47,34 @@ import { trpc } from "@/lib/trpc";
 const money = (value: unknown, currency = "USD") =>
   `${currency === "USD" ? "US$" : "$"}${Number(value ?? 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const number = (value: unknown) => Number(value ?? 0).toLocaleString("es-AR");
+const decantBottleVolumes: Record<string, number> = {
+  "amber gold": 70,
+  "amber dubai": 90,
+  "hawas black": 85,
+  "hawas fire": 85,
+  "hawas for her": 85,
+  "hawas verde": 95,
+  "9pm elixir": 75,
+  "9am": 95,
+  "khamra black": 95,
+  dukhan: 75,
+  qahwa: 85,
+  scandal: 55,
+};
+const normalizedProductName = (name: unknown) =>
+  String(name ?? "")
+    .toLocaleLowerCase("es-AR")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+const bottleVolumeMl = (name: unknown) => {
+  const productName = normalizedProductName(name);
+  const explicit = productName.match(/(\d+(?:[.,]\d+)?)\s*ml/i);
+  if (explicit) return Number(explicit[1].replace(",", "."));
+  const match = Object.entries(decantBottleVolumes).find(([key]) =>
+    productName.includes(key)
+  );
+  return match?.[1] || 0;
+};
 const ARGENTINA_TIME_ZONE = "America/Argentina/Buenos_Aires";
 const dateKeyInArgentina = (date = new Date()) => {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -455,7 +483,7 @@ function SaleForm({
           ? Math.max(0, Number(line.priceArs || 0)) / usdtRate
           : 0
         : Math.max(0, Number(line.unitPrice || 0));
-    const bottleMl = selected ? Number(String(selected.name).match(/(\d+(?:[.,]\d+)?)\s*ml/i)?.[1]?.replace(",", ".") || 0) : 0;
+    const bottleMl = selected ? bottleVolumeMl(selected.name) : 0;
     const decantMl = isDecant ? Math.max(0, Number(line.decantMl || 0)) : 0;
     const containerProduct = products.find(p => String(p.id) === line.containerProductId);
     const unitCost = fromInventory
@@ -625,7 +653,15 @@ function SaleForm({
                 </div>
                 <label>
                   Tipo de línea
-                  <select value={line.lineType} onChange={e => updateLine(index, { lineType: e.target.value as "product" | "decant", flavorId: "" })}>
+                  <select value={line.lineType} onChange={e => {
+                    const lineType = e.target.value as "product" | "decant";
+                    const defaultContainer = products.find(p => /decant.*5\s*ml/i.test(normalizedProductName(p.name)));
+                    updateLine(index, {
+                      lineType,
+                      flavorId: "",
+                      containerProductId: lineType === "decant" ? String(defaultContainer?.id || "") : "",
+                    });
+                  }}>
                     <option value="product">Producto completo</option>
                     <option value="decant">Decant</option>
                   </select>
@@ -711,7 +747,7 @@ function SaleForm({
                       Envase utilizado
                       <select value={line.containerProductId} onChange={e => updateLine(index, { containerProductId: e.target.value })}>
                         <option value="">Seleccioná el envase</option>
-                        {products.filter(p => /decant\s*5\s*ml/i.test(String(p.name))).map(p => <option key={p.id} value={p.id}>{p.name} · {p.stock} disponibles · costo {money(p.cost)}</option>)}
+                        {products.filter(p => /decant.*5\s*ml/i.test(normalizedProductName(p.name))).map(p => <option key={p.id} value={p.id}>{p.name} · {p.stock} disponibles · costo {money(p.cost)}</option>)}
                       </select>
                       {selected && prepared[index].bottleMl > 0 && <small className="conversion-note">Costo total: {money(prepared[index].unitCost)} · perfume: {(prepared[index].decantMl / prepared[index].bottleMl * 100).toFixed(2)}% + envase</small>}
                     </label>
