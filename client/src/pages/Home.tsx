@@ -377,14 +377,12 @@ function SaleForm({
   products,
   customers,
   customerNameOptions,
-  channelOptions,
   onClose,
   onDone,
 }: {
   products: any[];
   customers: any[];
   customerNameOptions: string[];
-  channelOptions: string[];
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -423,8 +421,6 @@ function SaleForm({
   const [customerId, setCustomerId] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
-  const [bulkText, setBulkText] = useState("");
-  const [channel, setChannel] = useState("WhatsApp");
   const [paymentStatus, setPaymentStatus] = useState<"paid" | "partial">(
     "paid"
   );
@@ -528,42 +524,6 @@ function SaleForm({
       setCustomerSearch(customer.name);
     }
   };
-  const parseBulkSale = () => {
-    const parsed: SaleLine[] = [];
-    const activeProducts = products.filter(product => product.active !== false);
-    for (const raw of bulkText.split(/\r?\n/).map(value => value.trim()).filter(Boolean)) {
-      const cleaned = raw.replace(/^[-*•\s]+/, "");
-      const quantityMatch = cleaned.match(/^(\d+)\s*(?:x|×)?\s*/i);
-      const quantity = quantityMatch ? quantityMatch[1] : "1";
-      let remainder = quantityMatch ? cleaned.slice(quantityMatch[0].length).trim() : cleaned;
-      const priceMatch = remainder.match(/(?:\||\s)(?:US?D\s*)?\$?\s*(\d+(?:[.,]\d+)?)\s*(?:USD|U\$S|d[oó]lares?)?\s*(?:c\/u|cada uno)?\s*$/i);
-      const price = priceMatch ? priceMatch[1].replace(",", ".") : "";
-      if (priceMatch) remainder = remainder.slice(0, priceMatch.index).trim().replace(/[|:-]\s*$/, "").trim();
-      const normalized = remainder.toLocaleLowerCase("es-AR");
-      const selected = [...activeProducts].sort((a, b) => String(b.name).length - String(a.name).length).find(product => {
-        const name = String(product.name).toLocaleLowerCase("es-AR");
-        const shortName = name.replace(/\s*\([^)]*\)/g, "").trim();
-        return normalized.includes(name) || (shortName.length >= 8 && normalized.includes(shortName));
-      });
-      if (!selected) {
-        parsed.push({ ...emptyLine(), quantity, description: remainder, unitPrice: price });
-        continue;
-      }
-      const productName = String(selected.name);
-      const normalizedProductName = productName.toLocaleLowerCase("es-AR");
-      const shortProductName = normalizedProductName.replace(/\s*\([^)]*\)/g, "").trim();
-      const matchedName = normalized.includes(normalizedProductName) ? normalizedProductName : shortProductName;
-      const productIndex = normalized.indexOf(matchedName);
-      const variantText = remainder.slice(productIndex + matchedName.length).trim().replace(/^[|:–-]+\s*/, "");
-      const productVariants = variantsForProduct(selected, flavors.data || []);
-      const variant = [...productVariants].sort((a: any, b: any) => String(b.name).length - String(a.name).length).find((item: any) => variantText.toLocaleLowerCase("es-AR").includes(String(item.name).toLocaleLowerCase("es-AR")));
-      parsed.push({ ...emptyLine(), productId: String(selected.id), flavorId: variant ? String(variant.id) : "", quantity, description: productName, unitPrice: price });
-    }
-    if (!parsed.length) return toast.error("Pegá al menos una línea de venta para analizar");
-    setLines(parsed);
-    setProductSearch(Object.fromEntries(parsed.map((line, index) => [index, products.find(product => String(product.id) === line.productId)?.name || ""])));
-    toast.success(`${parsed.length} línea${parsed.length === 1 ? "" : "s"} interpretada${parsed.length === 1 ? "" : "s"}. Revisá y guardá la venta.`);
-  };
   return (
     <Modal title="Cargar venta" onClose={onClose} wide>
       <form
@@ -594,7 +554,7 @@ function SaleForm({
             return toast.error("Seleccioná una variante válida y no superes su stock disponible");
           createSale.mutate({
             date: saleDate,
-            channel,
+            channel: "WhatsApp",
             customerId: customerId ? Number(customerId) : undefined,
             customerName: customerName || undefined,
             customerPhone: phone || undefined,
@@ -978,7 +938,6 @@ function SaleEditForm({
   products,
   customers,
   customerNameOptions,
-  channelOptions,
   onClose,
   onDone,
 }: {
@@ -986,7 +945,6 @@ function SaleEditForm({
   products: any[];
   customers: any[];
   customerNameOptions: string[];
-  channelOptions: string[];
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -1024,7 +982,6 @@ function SaleEditForm({
   const [customerId, setCustomerId] = useState(sale.customerId ? String(sale.customerId) : "");
   const [customerName, setCustomerName] = useState(sale.customerName || "");
   const [phone, setPhone] = useState(sale.customerPhone || "");
-  const [channel, setChannel] = useState(sale.channel || "WhatsApp");
   const [status, setStatus] = useState(sale.status === "paid" ? "paid" : "pending");
   const [costKnown, setCostKnown] = useState(sale.costKnown !== false);
   const [description, setDescription] = useState(sale.notes || "");
@@ -1060,7 +1017,7 @@ function SaleEditForm({
             customerId: customerId ? Number(customerId) : null,
             customerName: customerName || undefined,
             customerPhone: phone || undefined,
-            channel,
+            channel: "WhatsApp",
             status: status as "paid" | "pending",
             total: computedTotal,
             totalCost: computedCost,
@@ -2571,7 +2528,6 @@ export default function Home() {
           products={inventoryRows}
           customers={customerRows}
           customerNameOptions={customerNameOptions}
-          channelOptions={channelOptions}
           onClose={() => setModal(null)}
           onDone={refresh}
         />
@@ -2582,7 +2538,6 @@ export default function Home() {
           products={inventoryRows}
           customers={customerRows}
           customerNameOptions={customerNameOptions}
-          channelOptions={channelOptions}
           onClose={() => setModal(null)}
           onDone={refresh}
         />
