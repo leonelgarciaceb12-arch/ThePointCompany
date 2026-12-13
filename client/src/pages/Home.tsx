@@ -756,6 +756,19 @@ function SaleForm({
                       </select>
                       {selected && prepared[index].bottleMl > 0 && <small className="conversion-note">Costo total: {money(prepared[index].unitCost)} · perfume: {(prepared[index].decantMl / prepared[index].bottleMl * 100).toFixed(2)}% + envase</small>}
                     </label>
+                    <div className="form-grid">
+                      <label>
+                        Moneda del precio
+                        <select value={line.priceCurrency} onChange={e => updateLine(index, { priceCurrency: e.target.value as "USD" | "ARS" })}>
+                          <option value="USD">USD</option>
+                          <option value="ARS">Pesos argentinos</option>
+                        </select>
+                      </label>
+                      <label>
+                        Precio unitario ({line.priceCurrency})
+                        <input type="number" min="0" step="0.01" value={line.priceCurrency === "ARS" ? line.priceArs : line.unitPrice} onChange={e => updateLine(index, line.priceCurrency === "ARS" ? { priceArs: e.target.value } : { unitPrice: e.target.value })} placeholder={line.priceCurrency === "ARS" ? "Ej. 15000" : "0.00"} />
+                      </label>
+                    </div>
                   </>
                 ) : <div className="form-grid">
                   <label>
