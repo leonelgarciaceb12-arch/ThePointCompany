@@ -71,6 +71,8 @@ const normalizedProductName = (name: unknown) =>
     .trim();
 const bottleVolumeMl = (name: unknown) => {
   const productName = normalizedProductName(name);
+  const partial = productName.match(/\(\s*(\d+(?:[.,]\d+)?)\s*ml\s*\)\s*$/i);
+  if (partial) return Number(partial[1].replace(",", "."));
   const match = Object.entries(decantBottleVolumes).find(([key]) =>
     productName.includes(key)
   );

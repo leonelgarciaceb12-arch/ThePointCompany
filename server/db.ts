@@ -280,6 +280,8 @@ function bottleVolumeMl(name: unknown) {
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
+  const partial = productName.match(/\(\s*(\d+(?:[.,]\d+)?)\s*ml\s*\)\s*$/i);
+  if (partial) return Number(partial[1].replace(",", "."));
   const match = Object.entries(decantBottleVolumes).find(([key]) =>
     productName.includes(key)
   );
@@ -1591,12 +1593,16 @@ export async function createSale(input: {
       containerProduct?: typeof products.$inferSelect;
       decantMl: number;
       decantBottleDeduction: number;
+      decantRemainderMl: number;
+      decantRemainderCost: number;
     }> = [];
     for (const item of input.items) {
       let product;
       let decantBottleDeduction = item.quantity;
       let decantMl = 0;
       let containerProduct: typeof products.$inferSelect | undefined;
+      let decantRemainderMl = 0;
+      let decantRemainderCost = 0;
       if (item.fromInventory && !item.productId)
         throw new Error("Una venta desde inventario necesita un producto");
       if (item.fromInventory && item.productId) {
@@ -1615,11 +1621,13 @@ export async function createSale(input: {
         if (containerProduct && Number(containerProduct.stock) < 1) throw new Error(`Stock insuficiente para ${containerProduct.name}`);
         const bottleMl = bottleVolumeMl(product.name);
         if (decantMl > 0 && !bottleMl) throw new Error(`No se pudo determinar el volumen del frasco de ${product.name}`);
-        const previousDecants = decantMl > 0
-          ? (await tx.select({ description: saleItems.description }).from(saleItems).where(and(eq(saleItems.productId, product.id), sql`${saleItems.description} like '%[DECANT:%'`))).reduce((sum, row) => { const m = row.description.match(/\[DECANT:(\d+(?:[.,]\d+)?)ML\]/i); return sum + (m ? Number(m[1].replace(",", ".")) : 0); }, 0)
-          : 0;
-        decantBottleDeduction = decantMl > 0 ? Math.floor((previousDecants + decantMl) / bottleMl) - Math.floor(previousDecants / bottleMl) : item.quantity;
-        const effectiveDecantCost = decantMl > 0 ? Number(product.cost) * decantMl / bottleMl : Number(product.cost);
+        if (decantMl > 0) {
+          if (decantMl > bottleMl) throw new Error(`El decant no puede superar los ${bottleMl} ml disponibles en ${product.name}`);
+          if (product.stock < 1) throw new Error(`Stock insuficiente para ${product.name}`);
+          decantBottleDeduction = 1;
+          decantRemainderMl = Math.max(0, bottleMl - decantMl);
+          decantRemainderCost = Number(product.cost) * decantRemainderMl / bottleMl;
+        }
         const activeFlavors = isFlavorCategory(product.category)
           ? await tx.select({ id: productFlavors.id }).from(productFlavors).where(and(eq(productFlavors.productId, product.id), eq(productFlavors.active, true)))
           : [];
@@ -1643,7 +1651,7 @@ export async function createSale(input: {
       total += item.unitPrice * item.quantity;
       if (itemCostKnown) totalCost += cost;
       else costKnown = false;
-      prepared.push({ item, cost, itemCostKnown, product, containerProduct, decantMl, decantBottleDeduction: product && decantMl > 0 ? decantBottleDeduction : item.quantity });
+      prepared.push({ item, cost, itemCostKnown, product, containerProduct, decantMl, decantBottleDeduction: product && decantMl > 0 ? decantBottleDeduction : item.quantity, decantRemainderMl, decantRemainderCost });
     }
     const profit = costKnown ? total - totalCost : 0;
     const paidAmount =
@@ -1728,7 +1736,7 @@ export async function createSale(input: {
     });
     const saleId = Number(inserted[0].insertId);
     for (const p of prepared) {
-      const { item, cost, itemCostKnown, product, containerProduct, decantMl, decantBottleDeduction } = p;
+      const { item, cost, itemCostKnown, product, containerProduct, decantMl, decantBottleDeduction, decantRemainderMl, decantRemainderCost } = p;
       await tx.insert(saleItems).values({
         saleId,
         productId: product?.id,
@@ -1753,13 +1761,30 @@ export async function createSale(input: {
           await tx.update(productFlavors).set({ stock: sql`${productFlavors.stock} - ${item.quantity}`, updatedBy: input.userId }).where(and(eq(productFlavors.id, item.flavorId), eq(productFlavors.productId, product.id)));
           await syncProductFlavorStock(tx, product.id, input.userId);
         } else {
-          if (decantBottleDeduction > 0) await tx.update(products).set({ stock: product.stock - decantBottleDeduction, updatedBy: input.userId }).where(eq(products.id, product.id));
+          if (decantBottleDeduction > 0) {
+            await tx.update(products).set({ stock: product.stock - decantBottleDeduction, updatedBy: input.userId }).where(eq(products.id, product.id));
+            await tx.insert(stockMovements).values({ productId: product.id, type: "sale", quantity: -decantBottleDeduction, unitCost: toMoney(Number(product.cost)), referenceId: saleId, notes: decantMl > 0 ? "Unidad utilizada para decant; se conserva el remanente como subproducto" : undefined, createdBy: input.userId, updatedBy: input.userId });
+            if (decantMl > 0 && decantRemainderMl > 0) {
+              const baseName = product.name.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*ml\s*\)\s*$/i, "").trim();
+              const remainderName = `${baseName} (${decantRemainderMl}ml)`;
+              const existingRemainder = (await tx.select().from(products).where(and(eq(products.name, remainderName), eq(products.active, true))).limit(1))[0];
+              let remainderProductId: number;
+              if (existingRemainder) {
+                remainderProductId = existingRemainder.id;
+                await tx.update(products).set({ stock: sql`${products.stock} + 1`, cost: toMoney(decantRemainderCost), updatedBy: input.userId }).where(eq(products.id, existingRemainder.id));
+              } else {
+                const createdRemainder = await tx.insert(products).values({ name: remainderName, category: product.category, supplier: product.supplier, stock: 1, cost: toMoney(decantRemainderCost), minStock: 0, notes: `Subproducto remanente de ${baseName}`, createdBy: input.userId, updatedBy: input.userId });
+                remainderProductId = Number(createdRemainder[0].insertId);
+              }
+              await tx.insert(stockMovements).values({ productId: remainderProductId, type: "adjustment", quantity: 1, unitCost: toMoney(decantRemainderCost), referenceId: saleId, notes: `Remanente de ${decantRemainderMl} ml tras decantar ${decantMl} ml`, createdBy: input.userId, updatedBy: input.userId });
+            }
+          }
         }
         if (containerProduct && decantMl > 0) {
           await tx.update(products).set({ stock: sql`${products.stock} - 1`, updatedBy: input.userId }).where(eq(products.id, containerProduct.id));
           await tx.insert(stockMovements).values({ productId: containerProduct.id, type: "sale", quantity: -1, unitCost: toMoney(Number(containerProduct.cost)), referenceId: saleId, notes: "Envase usado en decant", createdBy: input.userId, updatedBy: input.userId });
         }
-        await tx.insert(stockMovements).values({
+        if (!decantMl) await tx.insert(stockMovements).values({
           productId: product.id,
           type: "sale",
           quantity: -decantBottleDeduction,
