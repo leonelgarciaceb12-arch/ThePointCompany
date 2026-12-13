@@ -1551,11 +1551,15 @@ export async function createSale(input: {
       cost: number;
       itemCostKnown: boolean;
       product?: typeof products.$inferSelect;
+      containerProduct?: typeof products.$inferSelect;
+      decantMl: number;
       decantBottleDeduction: number;
     }> = [];
     for (const item of input.items) {
       let product;
       let decantBottleDeduction = item.quantity;
+      let decantMl = 0;
+      let containerProduct: typeof products.$inferSelect | undefined;
       if (item.fromInventory && !item.productId)
         throw new Error("Una venta desde inventario necesita un producto");
       if (item.fromInventory && item.productId) {
@@ -1567,7 +1571,11 @@ export async function createSale(input: {
         product = rows[0];
         if (!product) throw new Error("Producto de inventario no encontrado");
         const decantMatch = item.description.match(/\[DECANT:(\d+(?:[.,]\d+)?)ML\]/i);
-        const decantMl = decantMatch ? Number(decantMatch[1].replace(",", ".")) : 0;
+        decantMl = decantMatch ? Number(decantMatch[1].replace(",", ".")) : 0;
+        const containerMatch = item.description.match(/\[CONTAINER:(\d+)\]/i);
+        containerProduct = containerMatch ? (await tx.select().from(products).where(eq(products.id, Number(containerMatch[1]))).limit(1))[0] : undefined;
+        if (decantMl > 0 && !containerProduct) throw new Error("Seleccioná un envase de 5 ml para el decant");
+        if (containerProduct && Number(containerProduct.stock) < 1) throw new Error(`Stock insuficiente para ${containerProduct.name}`);
         const bottleMatch = product.name.match(/(\d+(?:[.,]\d+)?)\s*ml/i);
         const bottleMl = bottleMatch ? Number(bottleMatch[1].replace(",", ".")) : 0;
         if (decantMl > 0 && !bottleMl) throw new Error(`No se pudo determinar el volumen del frasco de ${product.name}`);
@@ -1589,16 +1597,17 @@ export async function createSale(input: {
           throw new Error(`Stock insuficiente para ${product.name}`);
         }
       }
-      const decantMatch = item.description.match(/\[DECANT:(\d+(?:[.,]\d+)?)ML\]/i);
-      const decantMl = decantMatch ? Number(decantMatch[1].replace(",", ".")) : 0;
       const itemCostKnown = item.fromInventory || item.unitCost !== undefined;
-      const cost = decantMl > 0 && product
+      const perfumeCost = decantMl > 0 && product
         ? Number(product.cost) * decantMl / Number(product.name.match(/(\d+(?:[.,]\d+)?)\s*ml/i)?.[1]?.replace(",", ".") || 1)
+        : 0;
+      const cost = decantMl > 0 && product
+        ? perfumeCost + Number(containerProduct?.cost || 0)
         : (itemCostKnown ? (item.unitCost ?? (product ? Number(product.cost) : 0)) : 0);
       total += item.unitPrice * item.quantity;
       if (itemCostKnown) totalCost += cost;
       else costKnown = false;
-      prepared.push({ item, cost, itemCostKnown, product, decantBottleDeduction: product && decantMl > 0 ? decantBottleDeduction : item.quantity });
+      prepared.push({ item, cost, itemCostKnown, product, containerProduct, decantMl, decantBottleDeduction: product && decantMl > 0 ? decantBottleDeduction : item.quantity });
     }
     const profit = costKnown ? total - totalCost : 0;
     const paidAmount =
@@ -1683,7 +1692,7 @@ export async function createSale(input: {
     });
     const saleId = Number(inserted[0].insertId);
     for (const p of prepared) {
-      const { item, cost, itemCostKnown, product, decantBottleDeduction } = p;
+      const { item, cost, itemCostKnown, product, containerProduct, decantMl, decantBottleDeduction } = p;
       await tx.insert(saleItems).values({
         saleId,
         productId: product?.id,
@@ -1709,6 +1718,10 @@ export async function createSale(input: {
           await syncProductFlavorStock(tx, product.id, input.userId);
         } else {
           if (decantBottleDeduction > 0) await tx.update(products).set({ stock: product.stock - decantBottleDeduction, updatedBy: input.userId }).where(eq(products.id, product.id));
+        }
+        if (containerProduct && decantMl > 0) {
+          await tx.update(products).set({ stock: sql`${products.stock} - 1`, updatedBy: input.userId }).where(eq(products.id, containerProduct.id));
+          await tx.insert(stockMovements).values({ productId: containerProduct.id, type: "sale", quantity: -1, unitCost: toMoney(Number(containerProduct.cost)), referenceId: saleId, notes: "Envase usado en decant", createdBy: input.userId, updatedBy: input.userId });
         }
         await tx.insert(stockMovements).values({
           productId: product.id,
