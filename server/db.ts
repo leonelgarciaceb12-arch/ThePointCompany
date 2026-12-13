@@ -259,6 +259,7 @@ function toMoney(value: unknown) {
 }
 
 const decantBottleVolumes: Record<string, number> = {
+  "bharara king": 95,
   "amber gold": 70,
   "amber dubai": 90,
   "hawas black": 85,

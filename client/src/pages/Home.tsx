@@ -48,6 +48,7 @@ const money = (value: unknown, currency = "USD") =>
   `${currency === "USD" ? "US$" : "$"}${Number(value ?? 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const number = (value: unknown) => Number(value ?? 0).toLocaleString("es-AR");
 const decantBottleVolumes: Record<string, number> = {
+  "bharara king": 95,
   "amber gold": 70,
   "amber dubai": 90,
   "hawas black": 85,
