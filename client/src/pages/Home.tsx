@@ -19,6 +19,7 @@ import {
   ChevronRight,
   CircleDollarSign,
   CreditCard,
+  ClipboardList,
   Download,
   FilePlus2,
   Gauge,
@@ -208,6 +209,7 @@ function SuggestedInput({
 const nav = [
   { id: "dashboard", label: "Resumen", icon: LayoutDashboard },
   { id: "sales", label: "Ventas", icon: ShoppingCart },
+  { id: "orders", label: "Pedidos", icon: ClipboardList },
   { id: "inventory", label: "Inventario", icon: Boxes },
   { id: "customers", label: "Clientes", icon: Users },
   { id: "finance", label: "Finanzas", icon: Wallet },
@@ -412,12 +414,14 @@ function SaleForm({
   customerNameOptions,
   onClose,
   onDone,
+  initialOrder,
 }: {
   products: any[];
   customers: any[];
   customerNameOptions: string[];
   onClose: () => void;
   onDone: () => void;
+  initialOrder?: SavedOrder;
 }) {
   type SaleLine = {
     productId: string;
@@ -445,15 +449,15 @@ function SaleForm({
     priceCurrency: "USD",
     priceArs: "",
   });
-  const [lines, setLines] = useState<SaleLine[]>([emptyLine()]);
+  const [lines, setLines] = useState<SaleLine[]>(() => initialOrder?.items?.length ? initialOrder.items.map(item => ({ ...emptyLine(), productId: item.productId ? String(item.productId) : "", description: item.description, quantity: String(item.quantity), unitPrice: String(item.unitPrice) })) : [emptyLine()]);
   const [saleDate, setSaleDate] = useState(today);
   const [productSearch, setProductSearch] = useState<Record<number, string>>(
     {}
   );
   const [customerSearch, setCustomerSearch] = useState("");
   const [customerId, setCustomerId] = useState("");
-  const [customerName, setCustomerName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [customerName, setCustomerName] = useState(initialOrder?.customerName || "");
+  const [phone, setPhone] = useState(initialOrder?.phone || "");
   const [paymentStatus, setPaymentStatus] = useState<"paid" | "partial">(
     "paid"
   );
@@ -2005,6 +2009,82 @@ function ObjectiveForm({
   );
 }
 
+
+type OrderLine = { productId?: number; description: string; quantity: number; unitPrice: number };
+type SavedOrder = { id: string; createdAt: string; customerName: string; phone: string; note: string; items: OrderLine[]; text: string };
+const ORDERS_STORAGE_KEY = "the-point-pedidos-v1";
+const readSavedOrders = (): SavedOrder[] => {
+  try { return JSON.parse(localStorage.getItem(ORDERS_STORAGE_KEY) || "[]"); }
+  catch { return []; }
+};
+const formatOrderText = (customerName: string, phone: string, items: OrderLine[], note: string) => {
+  const title = customerName.trim() ? `PEDIDO DE ${customerName.trim().toUpperCase()}` : "PEDIDO";
+  const rows = items.map(item => `*${item.quantity} ${item.description} - US$${item.unitPrice.toFixed(2)}*`).join("\n");
+  const total = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+  return `${title}\n\n${rows}${note.trim() ? `\n\n${note.trim()}` : ""}${phone.trim() ? `\n\nWhatsApp: ${phone.trim()}` : ""}\n\n*TOTAL US$${total.toFixed(2)}*`;
+};
+function OrderForm({ products, customers, order, onClose, onDone, onLoadSale }: { products: any[]; customers: any[]; order?: SavedOrder; onClose: () => void; onDone: () => void; onLoadSale: (order: SavedOrder) => void }) {
+  const [customerName, setCustomerName] = useState(order?.customerName || "");
+  const [phone, setPhone] = useState(order?.phone || "");
+  const [note, setNote] = useState(order?.note || "");
+  const [raw, setRaw] = useState("");
+  const [items, setItems] = useState<OrderLine[]>(order?.items || [{ description: "", quantity: 1, unitPrice: 0 }]);
+  const [productSearch, setProductSearch] = useState("");
+  const text = formatOrderText(customerName, phone, items.filter(item => item.description.trim()), note);
+  const total = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+  const addProduct = (productId: string) => {
+    const product = products.find(p => String(p.id) === productId);
+    if (!product) return;
+    setItems(current => [...current, { productId: product.id, description: product.name, quantity: 1, unitPrice: Number(product.suggestedPrice || product.cost || 0) }]);
+    setProductSearch("");
+  };
+  const parseRaw = () => {
+    const parsed = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {
+      const match = line.match(/^(?:[*-]\s*)?(\d+)\s*[x×]?\s+(.+?)(?:\s*[-–—:]\s*\$?\s*(\d+(?:[.,]\d+)?))?[*]?$/i);
+      if (!match) return { description: line.replace(/^[-*]\s*/, ""), quantity: 1, unitPrice: 0 };
+      const [, qty, name, price] = match;
+      const normalized = name.toLocaleLowerCase("es-AR");
+      const selected = products.find(p => String(p.name).toLocaleLowerCase("es-AR").includes(normalized) || normalized.includes(String(p.name).toLocaleLowerCase("es-AR")));
+      return { productId: selected?.id, description: selected?.name || name.trim(), quantity: Number(qty), unitPrice: price ? Number(price.replace(",", ".")) : Number(selected?.cost || 0) };
+    });
+    if (parsed.length) setItems(parsed);
+  };
+  const save = () => {
+    const valid = items.filter(item => item.description.trim());
+    if (!valid.length) return toast.error("Agregá al menos un producto al pedido");
+    const saved: SavedOrder = { id: order?.id || `${Date.now()}`, createdAt: order?.createdAt || new Date().toISOString(), customerName, phone, note, items: valid, text: formatOrderText(customerName, phone, valid, note) };
+    const current = readSavedOrders().filter(item => item.id !== saved.id);
+    localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify([saved, ...current]));
+    window.dispatchEvent(new Event("the-point-orders-updated"));
+    toast.success(order ? "Pedido actualizado" : "Pedido guardado en el historial");
+    onDone();
+  };
+  return <Modal title={order ? "Editar pedido" : "Nuevo pedido"} onClose={onClose} wide>
+    <div className="form-stack">
+      <div className="data-note"><strong>No descuenta inventario ni registra una venta</strong><small>Este pedido queda como borrador hasta que elijas cargarlo como venta y guardes esa venta.</small></div>
+      <div className="form-grid">
+        <SuggestedInput label="Nombre del cliente" value={customerName} onChange={setCustomerName} options={customers.map(c => c.name)} listId="order-customer-names" placeholder="Nombre" />
+        <label>WhatsApp / teléfono<input value={phone} onChange={e => setPhone(e.target.value)} placeholder="+54 9 ..." /></label>
+      </div>
+      <label>Pegar pedido desordenado (opcional)<textarea value={raw} onChange={e => setRaw(e.target.value)} placeholder={'Ejemplo:\n2 Yara Moi - 4,50\n1 Hawas Ice - 36'} rows={4} /></label>
+      <button type="button" className="button secondary" onClick={parseRaw}>Ordenar texto y convertir en líneas</button>
+      <div className="form-grid"><label>Agregar desde inventario<select value="" onChange={e => addProduct(e.target.value)}><option value="">Seleccionar producto...</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} · costo US${Number(p.cost).toFixed(2)}</option>)}</select></label><label>Buscar producto<input value={productSearch} onChange={e => setProductSearch(e.target.value)} placeholder="Filtro visual" /></label></div>
+      <div className="order-lines">{items.map((item, index) => <div className="order-line" key={index}><strong>Ítem {index + 1}</strong><input value={item.description} onChange={e => setItems(current => current.map((x, i) => i === index ? { ...x, description: e.target.value } : x))} placeholder="Producto" /><input type="number" min="1" value={item.quantity} onChange={e => setItems(current => current.map((x, i) => i === index ? { ...x, quantity: Number(e.target.value) || 1 } : x))} /><input type="number" min="0" step="0.01" value={item.unitPrice} onChange={e => setItems(current => current.map((x, i) => i === index ? { ...x, unitPrice: Number(e.target.value) || 0 } : x))} /><button type="button" className="icon-button danger-icon" onClick={() => setItems(current => current.filter((_, i) => i !== index))}><Trash2 size={14} /></button></div>)}</div>
+      <button type="button" className="button secondary" onClick={() => setItems(current => [...current, { description: "", quantity: 1, unitPrice: 0 }])}><Plus size={15} /> Agregar línea</button>
+      <label>Nota adicional<textarea value={note} onChange={e => setNote(e.target.value)} placeholder="Entrega, forma de pago, observaciones..." rows={2} /></label>
+      <div className="order-preview"><div className="section-header"><div><span className="eyebrow">vista previa</span><h3>Texto listo para WhatsApp</h3></div><strong>{money(total)}</strong></div><pre>{text}</pre><button type="button" className="button secondary" onClick={() => navigator.clipboard?.writeText(text).then(() => toast.success("Texto copiado para WhatsApp"))}><MessageCircle size={15} /> Copiar texto</button></div>
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="button" className="button primary" onClick={save}>Guardar pedido</button></div>
+    </div>
+  </Modal>;
+}
+function OrdersView({ products, customers, onNew, onEdit, onLoadSale }: { products: any[]; customers: any[]; onNew: () => void; onEdit: (order: SavedOrder) => void; onLoadSale: (order: SavedOrder) => void }) {
+  const [orders, setOrders] = useState<SavedOrder[]>(readSavedOrders);
+  const refresh = () => setOrders(readSavedOrders());
+  useEffect(() => { window.addEventListener("the-point-orders-updated", refresh); return () => window.removeEventListener("the-point-orders-updated", refresh); }, []);
+  const remove = (id: string) => { if (!confirmDelete("este pedido")) return; localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders.filter(order => order.id !== id))); window.dispatchEvent(new Event("the-point-orders-updated")); refresh(); toast.success("Pedido eliminado"); };
+  return <><div className="view-intro"><div><span className="eyebrow">preparación comercial</span><h2>Pedidos para WhatsApp</h2><p className="muted">Armá el pedido, copiá el texto y decidí después si querés cargarlo como venta.</p></div><button className="button primary" onClick={onNew}><Plus size={17} /> Nuevo pedido</button></div><div className="data-note page-note"><strong>Historial local del navegador</strong><small>Los pedidos se guardan en este dispositivo y no afectan ventas ni stock hasta que los cargues y guardes como venta.</small></div>{orders.length === 0 ? <div className="panel empty-state"><ClipboardList size={22} /><p>Todavía no hay pedidos preparados.</p></div> : <div className="orders-grid">{orders.map(order => <article className="panel order-card" key={order.id}><div className="order-card-head"><div><span className="eyebrow">{new Date(order.createdAt).toLocaleDateString("es-AR")}</span><h3>{order.customerName || "Cliente sin nombre"}</h3><small>{order.phone || "Sin WhatsApp"}</small></div><button className="icon-button danger-icon" onClick={() => remove(order.id)}><Trash2 size={15} /></button></div><pre>{order.text}</pre><div className="card-actions"><button className="button secondary" onClick={() => navigator.clipboard?.writeText(order.text).then(() => toast.success("Texto copiado para WhatsApp"))}><MessageCircle size={14} /> Copiar</button><button className="button secondary" onClick={() => onEdit(order)}><Pencil size={14} /> Editar</button><button className="button primary" onClick={() => onLoadSale(order)}><ShoppingCart size={14} /> Cargar venta</button></div></article>)}</div>}</>
+}
+
 export default function Home() {
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   useEffect(() => {
@@ -2279,7 +2359,9 @@ export default function Home() {
               onClick={() =>
                 active === "ads"
                   ? open("expense", { isAdvertising: true })
-                  : open(active === "inventory" ? "product" : active === "finance" ? "expense" : "sale")
+                  : active === "orders"
+                    ? open("order")
+                    : open(active === "inventory" ? "product" : active === "finance" ? "expense" : "sale")
               }
             >
               <Plus size={17} />
@@ -2289,7 +2371,9 @@ export default function Home() {
                   ? "Gasto"
                   : active === "ads"
                     ? "Gasto Ads"
-                    : "Cargar venta"}
+                    : active === "orders"
+                      ? "Nuevo pedido"
+                      : "Cargar venta"}
             </button>
           </div>
         </header>
@@ -2529,6 +2613,15 @@ export default function Home() {
               onDone={refresh}
             />
           )}
+          {active === "orders" && (
+            <OrdersView
+              products={inventoryRows}
+              customers={customerRows}
+              onNew={() => open("order")}
+              onEdit={item => open("order", item)}
+              onLoadSale={item => open("sale", { order: item })}
+            />
+          )}
           {active === "inventory" && (
             <InventoryView
               products={products.data ?? []}
@@ -2584,6 +2677,7 @@ export default function Home() {
           customerNameOptions={customerNameOptions}
           onClose={() => setModal(null)}
           onDone={refresh}
+          initialOrder={modal.data?.order}
         />
       )}
       {modal?.kind === "saleEdit" && (
@@ -2594,6 +2688,16 @@ export default function Home() {
           customerNameOptions={customerNameOptions}
           onClose={() => setModal(null)}
           onDone={refresh}
+        />
+      )}
+      {modal?.kind === "order" && (
+        <OrderForm
+          products={inventoryRows}
+          customers={customerRows}
+          order={modal.data}
+          onClose={() => setModal(null)}
+          onDone={() => { setModal(null); }}
+          onLoadSale={item => open("sale", { order: item })}
         />
       )}
       {modal?.kind === "product" && (
