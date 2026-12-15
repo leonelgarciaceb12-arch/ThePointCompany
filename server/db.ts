@@ -2538,30 +2538,19 @@ export async function getDollarRates() {
     if (rates.length < 4)
       throw new Error("DolarHoy no devolvió las cuatro cotizaciones esperadas");
     lastDollarRates = rates;
-    try {
-      const usdtResponse = await fetch(
-        "https://api.binance.com/api/v3/ticker/price?symbol=USDTARS",
-        {
-          signal: AbortSignal.timeout(5000),
-          headers: { Accept: "application/json" },
-        }
-      );
-      if (usdtResponse.ok) {
-        const payload = (await usdtResponse.json()) as {
-          symbol?: string;
-          price?: string;
+    const digitalDollar = html.match(
+      /<a class="titleText" href="\/cotizaciondolaroficial"[^>]*aria-label="[^"]*Dólar Digital \(USDC\)"[^>]*>.*?<div class="values">.*?<div class="compra">.*?<div class="val"[^>]*>\$([^<]+)<\/div>.*?<div class="venta">.*?<div class="val"[^>]*>\$([^<]+)<\/div>/s
+    );
+    if (digitalDollar) {
+      const compra = parseAmount(digitalDollar[1]);
+      const venta = parseAmount(digitalDollar[2]);
+      if (Number.isFinite(compra) && Number.isFinite(venta) && venta > 0)
+        lastUsdtRate = {
+          symbol: "USDT/USDCARS",
+          price: venta,
+          source: "DolarHoy — Dólar Digital (USDC), cotización venta",
+          fetchedAt: new Date().toISOString(),
         };
-        const price = Number(payload.price);
-        if (Number.isFinite(price) && price > 0)
-          lastUsdtRate = {
-            symbol: payload.symbol || "USDTARS",
-            price,
-            source: "Binance",
-            fetchedAt: new Date().toISOString(),
-          };
-      }
-    } catch {
-      /* la referencia USDT es opcional; se conserva el último valor */
     }
     const updatedLabel =
       html.match(/Actualizado por última vez:\s*([^<]+)/i)?.[1]?.trim() ||
