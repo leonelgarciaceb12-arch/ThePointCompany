@@ -677,9 +677,9 @@ function SaleForm({
                   {line.lineType === "decant" && <small className="conversion-note">Elegí el perfume de origen y los ml; el consumo queda registrado sin modificar la base.</small>}
                 </label>
                 <label>
-                  Buscar producto del inventario{" "}
+                  Buscar producto para seleccionar{" "}
                   <span className="muted">
-                    (podés escribir nombre o categoría)
+                    (filtra el selector de abajo por nombre o categoría)
                   </span>
                   <input
                     value={productSearch[index] || ""}
@@ -1102,7 +1102,7 @@ function SaleEditForm({
           {items.map((item, index) => (
             <div className="sale-line" key={index}>
               <div className="sale-line-head"><strong>Ítem {index + 1}</strong>{items.length > 1 && <button type="button" className="text-button danger-text" onClick={() => setItems(current => current.filter((_, i) => i !== index))}><Trash2 size={13} /> Quitar</button>}</div>
-              <label>Buscar producto del inventario<input value={editProductSearch[index] || ""} onChange={e => setEditProductSearch(current => ({ ...current, [index]: e.target.value }))} list={`edit-sale-products-${index}`} placeholder="Escribí nombre o categoría" /><datalist id={`edit-sale-products-${index}`}>{products.map(product => <option key={product.id} value={product.name} />)}</datalist></label>
+              <label>Buscar producto para seleccionar<input value={editProductSearch[index] || ""} onChange={e => setEditProductSearch(current => ({ ...current, [index]: e.target.value }))} list={`edit-sale-products-${index}`} placeholder="Escribí nombre o categoría" /><datalist id={`edit-sale-products-${index}`}>{products.map(product => <option key={product.id} value={product.name} />)}</datalist></label>
               <label>Producto del inventario<select value={item.productId} onChange={e => {
                 const value = e.target.value;
                 const product = products.find(p => String(p.id) === value);
@@ -3435,6 +3435,13 @@ function CustomersView({
   onEdit: (item: any) => void;
   onDone: () => void;
 }) {
+  const [customerSearch, setCustomerSearch] = useState("");
+  const normalizedSearch = customerSearch.trim().toLocaleLowerCase("es-AR");
+  const visibleCustomers = customers.filter(customer =>
+    `${customer.name} ${customer.phone || ""}`
+      .toLocaleLowerCase("es-AR")
+      .includes(normalizedSearch)
+  );
   const remove = trpc.business.deleteCustomer.useMutation({
     onSuccess: () => {
       toast.success(
@@ -3456,10 +3463,21 @@ function CustomersView({
           </p>
         </div>
         <div className="summary-pill">
-          <Users size={16} /> {customers.length} registrados
+          <Users size={16} /> {normalizedSearch ? `${visibleCustomers.length} de ${customers.length}` : `${customers.length} registrados`}
         </div>
       </div>
       <div className="panel table-panel">
+        <div className="customer-search-toolbar">
+          <label className="search-field">
+            Buscar cliente por nombre
+            <input
+              value={customerSearch}
+              onChange={e => setCustomerSearch(e.target.value)}
+              placeholder="Escribí un nombre"
+              aria-label="Buscar cliente por nombre"
+            />
+          </label>
+        </div>
         <div className="table-scroll">
           <table>
             <thead>
@@ -3475,7 +3493,7 @@ function CustomersView({
               </tr>
             </thead>
             <tbody>
-              {customers.map(c => {
+              {visibleCustomers.map(c => {
                 const days = c.lastPurchase
                   ? Math.max(
                       0,
@@ -3532,6 +3550,12 @@ function CustomersView({
               })}
             </tbody>
           </table>
+          {visibleCustomers.length === 0 && (
+            <div className="empty-state compact-empty">
+              <Users size={18} />
+              <p>No se encontraron clientes con esa búsqueda.</p>
+            </div>
+          )}
         </div>
       </div>
     </>
