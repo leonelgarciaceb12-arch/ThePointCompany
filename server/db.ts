@@ -1649,7 +1649,7 @@ export async function createSale(input: {
         ? perfumeCost + Number(containerProduct?.cost || 0)
         : (itemCostKnown ? (item.unitCost ?? (product ? Number(product.cost) : 0)) : 0);
       total += item.unitPrice * item.quantity;
-      if (itemCostKnown) totalCost += cost;
+      if (itemCostKnown) totalCost += cost * item.quantity;
       else costKnown = false;
       prepared.push({ item, cost, itemCostKnown, product, containerProduct, decantMl, decantBottleDeduction: product && decantMl > 0 ? decantBottleDeduction : item.quantity, decantRemainderMl, decantRemainderCost });
     }
@@ -1746,9 +1746,9 @@ export async function createSale(input: {
         unitPrice: toMoney(item.unitPrice),
         unitCost: toMoney(cost),
         total: toMoney(item.unitPrice * item.quantity),
-        costTotal: toMoney(cost),
-        profit: itemCostKnown
-          ? toMoney(item.unitPrice * item.quantity - cost)
+          costTotal: toMoney(cost * item.quantity),
+          profit: itemCostKnown
+          ? toMoney(item.unitPrice * item.quantity - cost * item.quantity)
           : "0.00",
         costKnown: itemCostKnown,
         fromInventory: item.fromInventory,
