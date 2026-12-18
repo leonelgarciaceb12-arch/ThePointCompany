@@ -3321,8 +3321,9 @@ function InventoryView({
   onDone: () => void;
 }) {
   const flavors = trpc.business.allProductFlavors.useQuery(undefined, { staleTime: 0 });
-  const createFlavor = trpc.business.createProductFlavor.useMutation({ onSuccess: () => { flavors.refetch(); onDone(); toast.success("Variante agregada"); }, onError: e => toast.error(e.message) });
-  const updateFlavor = trpc.business.updateProductFlavor.useMutation({ onSuccess: () => { flavors.refetch(); onDone(); toast.success("Variante actualizada"); }, onError: e => toast.error(e.message) });
+  const [variantForm, setVariantForm] = useState<{ id?: number; productId: number; name: string; stock: string; minStock: string; notes: string } | null>(null);
+  const createFlavor = trpc.business.createProductFlavor.useMutation({ onSuccess: () => { flavors.refetch(); setVariantForm(null); onDone(); toast.success("Variante agregada"); }, onError: e => toast.error(e.message) });
+  const updateFlavor = trpc.business.updateProductFlavor.useMutation({ onSuccess: () => { flavors.refetch(); setVariantForm(null); onDone(); toast.success("Variante actualizada"); }, onError: e => toast.error(e.message) });
   const archiveFlavor = trpc.business.archiveProductFlavor.useMutation({ onSuccess: () => { flavors.refetch(); onDone(); toast.success("Variante archivada"); }, onError: e => toast.error(e.message) });
   const remove = trpc.business.deleteProduct.useMutation({
     onSuccess: r => {
@@ -3395,9 +3396,9 @@ function InventoryView({
             </div>
             {(flavorCategory(p.category) || variantsForProduct(p, flavors.data || []).length > 0) && (
               <div className="flavor-stock-panel">
-                <div className="flavor-panel-head"><strong>Variantes</strong><button className="text-button" onClick={() => { const noun = variantNoun(p.category); const name = prompt(`Nombre del ${noun}`); if (!name?.trim()) return; const value = prompt("Stock disponible", "0"); createFlavor.mutate({ productId: p.id, name: name.trim(), stock: Math.max(0, Number(value || 0)) }); }}><Plus size={13} /> Agregar</button></div>
+                <div className="flavor-panel-head"><strong>Variantes</strong><button className="text-button" onClick={() => setVariantForm({ productId: p.id, name: "", stock: "0", minStock: "0", notes: "" })}><Plus size={13} /> Agregar</button></div>
                 {variantsForProduct(p, flavors.data || []).map((f: any) => (
-                  <div className="flavor-row" key={f.id}><span>{f.name}</span><strong>{f.stock}</strong><button className="text-button" onClick={() => { const value = prompt(`Stock para ${f.name}`, String(f.stock)); if (value !== null) updateFlavor.mutate({ id: f.id, name: f.name, stock: Math.max(0, Number(value)), minStock: f.minStock, notes: f.notes || undefined, active: true }); }}><Pencil size={12} /></button><button className="text-button danger-text" onClick={() => { if (confirmDelete(`la variante ${f.name}`)) archiveFlavor.mutate({ id: f.id }); }}><Trash2 size={12} /></button></div>
+                  <div className="flavor-row" key={f.id}><span>{f.name}</span><strong>{f.stock}</strong><button className="text-button" onClick={() => setVariantForm({ id: f.id, productId: p.id, name: f.name, stock: String(f.stock ?? 0), minStock: String(f.minStock ?? 0), notes: f.notes || "" })}><Pencil size={12} /> Editar</button><button className="text-button danger-text" onClick={() => { if (confirmDelete(`la variante ${f.name}`)) archiveFlavor.mutate({ id: f.id }); }}><Trash2 size={12} /></button></div>
                 ))}
                 {!variantsForProduct(p, flavors.data || []).length && <small className="muted">Sin variantes cargadas; agregalas para vender por color, modelo, fragancia o sabor.</small>}
               </div>
@@ -3464,6 +3465,32 @@ function InventoryView({
           </div>
         )}
       </section>
+      {variantForm && (() => {
+        const product = products.find(item => item.id === variantForm.productId);
+        const noun = variantNoun(product?.category);
+        const saving = createFlavor.isPending || updateFlavor.isPending;
+        return (
+          <Modal title={`${variantForm.id ? "Editar" : "Agregar"} ${noun}`} onClose={() => !saving && setVariantForm(null)}>
+            <form className="modal-form" onSubmit={e => {
+              e.preventDefault();
+              const name = variantForm.name.trim();
+              const stock = Number(variantForm.stock);
+              const minStock = Number(variantForm.minStock);
+              if (!name) return toast.error(`Ingresá el nombre del ${noun}`);
+              if (!Number.isInteger(stock) || stock < 0) return toast.error("El stock debe ser un número entero igual o mayor a 0");
+              if (!Number.isInteger(minStock) || minStock < 0) return toast.error("El stock mínimo debe ser un número entero igual o mayor a 0");
+              if (variantForm.id) updateFlavor.mutate({ id: variantForm.id, name, stock, minStock, notes: variantForm.notes.trim() || undefined, active: true });
+              else createFlavor.mutate({ productId: variantForm.productId, name, stock, minStock, notes: variantForm.notes.trim() || undefined });
+            }}>
+              <p className="muted">Producto: <strong>{product?.name || "—"}</strong>. Los cambios no eliminan ventas ni movimientos históricos.</p>
+              <label>Nombre del {noun}<input autoFocus value={variantForm.name} onChange={e => setVariantForm(current => current && ({ ...current, name: e.target.value }))} placeholder={`Ej. ${noun === "sabor" ? "Blue Razz Ice" : "Negro"}`} /></label>
+              <div className="form-grid"><label>Stock actual<input type="number" min="0" step="1" value={variantForm.stock} onChange={e => setVariantForm(current => current && ({ ...current, stock: e.target.value }))} /></label><label>Stock mínimo<input type="number" min="0" step="1" value={variantForm.minStock} onChange={e => setVariantForm(current => current && ({ ...current, minStock: e.target.value }))} /></label></div>
+              <label>Notas<input value={variantForm.notes} onChange={e => setVariantForm(current => current && ({ ...current, notes: e.target.value }))} placeholder="Opcional" /></label>
+              <div className="modal-actions"><button type="button" className="button secondary" disabled={saving} onClick={() => setVariantForm(null)}>Cancelar</button><button className="button primary" disabled={saving}>{saving ? "Guardando…" : variantForm.id ? "Guardar cambios" : "Agregar variante"}</button></div>
+            </form>
+          </Modal>
+        );
+      })()}
     </>
   );
 }
