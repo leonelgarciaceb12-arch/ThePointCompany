@@ -1157,6 +1157,13 @@ export async function createProductFlavor(input: { productId: number; name: stri
   return db.transaction(async tx => {
     await assertFlavorProduct(tx, input.productId);
     if (!input.name.trim()) throw new Error("La variante necesita un nombre");
+    const existing = (await tx.select().from(productFlavors).where(and(eq(productFlavors.productId, input.productId), eq(productFlavors.name, input.name.trim()))).limit(1))[0];
+    if (existing?.active) throw new Error(`Ya existe la variante “${input.name.trim()}” en este producto`);
+    if (existing) {
+      await tx.update(productFlavors).set({ stock: input.stock, minStock: input.minStock ?? 0, notes: input.notes || null, active: true, updatedBy: input.userId }).where(eq(productFlavors.id, existing.id));
+      await syncProductFlavorStock(tx, input.productId, input.userId);
+      return existing.id;
+    }
     const result = await tx.insert(productFlavors).values({ productId: input.productId, name: input.name.trim(), stock: input.stock, minStock: input.minStock ?? 0, notes: input.notes || null, createdBy: input.userId, updatedBy: input.userId });
     await syncProductFlavorStock(tx, input.productId, input.userId);
     return Number(result[0].insertId);

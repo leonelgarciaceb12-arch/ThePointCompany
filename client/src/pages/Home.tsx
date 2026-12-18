@@ -713,11 +713,12 @@ function SaleForm({
                   {line.lineType === "decant" && <small className="conversion-note">Elegí el perfume de origen y los ml; el consumo queda registrado sin modificar la base.</small>}
                 </label>
                 <label>
-                  Buscar producto para seleccionar{" "}
+                  Buscar dentro de la lista de productos{" "}
                   <span className="muted">
                     (filtra el selector de abajo por nombre o categoría)
                   </span>
                   <input
+                    aria-label="Buscar dentro de la lista de productos"
                     value={productSearch[index] || ""}
                     onChange={e => {
                       const value = e.target.value;
@@ -740,6 +741,7 @@ function SaleForm({
                       <option key={product.id} value={product.name} />
                     ))}
                   </datalist>
+                  {productSearch[index] && <small className="conversion-note">{visibleProducts(index).length} productos coinciden; elegí uno en la lista de abajo.</small>}
                 </label>
                 <label>
                   Producto seleccionado{" "}
@@ -747,6 +749,7 @@ function SaleForm({
                     (opcional · opciones del inventario)
                   </span>
                   <select
+                    aria-label="Lista filtrada de productos del inventario"
                     value={line.productId}
                     onChange={e => selectProduct(index, e.target.value)}
                   >
@@ -1138,8 +1141,8 @@ function SaleEditForm({
           {items.map((item, index) => (
             <div className="sale-line" key={index}>
               <div className="sale-line-head"><strong>Ítem {index + 1}</strong>{items.length > 1 && <button type="button" className="text-button danger-text" onClick={() => setItems(current => current.filter((_, i) => i !== index))}><Trash2 size={13} /> Quitar</button>}</div>
-              <label>Buscar producto para seleccionar<input value={editProductSearch[index] || ""} onChange={e => setEditProductSearch(current => ({ ...current, [index]: e.target.value }))} list={`edit-sale-products-${index}`} placeholder="Escribí nombre o categoría" /><datalist id={`edit-sale-products-${index}`}>{products.map(product => <option key={product.id} value={product.name} />)}</datalist></label>
-              <label>Producto del inventario<select value={item.productId} onChange={e => {
+              <label>Buscar dentro de la lista de productos <span className="muted">(filtra el selector de abajo)</span><input aria-label="Buscar dentro de la lista de productos al editar la venta" value={editProductSearch[index] || ""} onChange={e => setEditProductSearch(current => ({ ...current, [index]: e.target.value }))} list={`edit-sale-products-${index}`} placeholder="Escribí nombre o categoría" /><datalist id={`edit-sale-products-${index}`}>{products.map(product => <option key={product.id} value={product.name} />)}</datalist>{editProductSearch[index] && <small className="conversion-note">{visibleEditProducts(index).length} productos coinciden.</small>}</label>
+              <label>Producto del inventario<select aria-label="Lista filtrada de productos al editar la venta" value={item.productId} onChange={e => {
                 const value = e.target.value;
                 const product = products.find(p => String(p.id) === value);
                 updateItem(index, { productId: value, flavorId: "", fromInventory: Boolean(product), description: product?.name || item.description, unitCost: product ? String(product.cost) : item.unitCost });
