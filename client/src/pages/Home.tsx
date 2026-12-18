@@ -223,10 +223,46 @@ const periodOptions = [
   { value: "month", label: "Mes · corriente" },
   { value: "quarter", label: "Trimestre · últimos 90 días" },
   { value: "all", label: "Todo el historial" },
+  { value: "custom", label: "Elegir fechas…" },
 ] as const;
 type PeriodKey = (typeof periodOptions)[number]["value"];
-const periodLabel = (period: string) =>
-  periodOptions.find(option => option.value === period)?.label || period;
+const periodLabel = (period: string, from?: string, to?: string) =>
+  period === "custom" && from && to
+    ? `Del ${dateLabel(from)} al ${dateLabel(to)}`
+    : periodOptions.find(option => option.value === period)?.label || period;
+
+function PeriodSelector({
+  period,
+  setPeriod,
+  customFrom,
+  customTo,
+  setCustomFrom,
+  setCustomTo,
+  ariaLabel,
+}: {
+  period: PeriodKey;
+  setPeriod: (value: PeriodKey) => void;
+  customFrom: string;
+  customTo: string;
+  setCustomFrom: (value: string) => void;
+  setCustomTo: (value: string) => void;
+  ariaLabel: string;
+}) {
+  return (
+    <div className="period-controls">
+      <select className="period-pill period-select" value={period} onChange={e => setPeriod(e.target.value as PeriodKey)} aria-label={ariaLabel}>
+        {periodOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+      {period === "custom" && (
+        <div className="custom-period-fields">
+          <label>Desde<input type="date" value={customFrom} onChange={e => setCustomFrom(e.target.value)} /></label>
+          <span>—</span>
+          <label>Hasta<input type="date" min={customFrom || undefined} value={customTo} onChange={e => setCustomTo(e.target.value)} /></label>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function MetricCard({
   label,
@@ -2115,6 +2151,8 @@ export default function Home() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Todas");
   const [period, setPeriod] = useState<PeriodKey>("month");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
   const auth = trpc.auth.me.useQuery(undefined, {
     retry: false,
     staleTime: 0,
@@ -2122,6 +2160,10 @@ export default function Home() {
   });
   const range = useMemo(() => {
     if (period === "all") return { from: undefined, to: undefined };
+    if (period === "custom")
+      return customFrom && customTo && customFrom <= customTo
+        ? { from: customFrom, to: shiftDateKey(customTo, 1) }
+        : { from: undefined, to: undefined };
     const currentDay = dateKeyInArgentina();
     const end = shiftDateKey(currentDay, 1);
     let start = currentDay;
@@ -2133,13 +2175,13 @@ export default function Home() {
       from: start,
       to: end,
     };
-  }, [period]);
+  }, [period, customFrom, customTo]);
   const queryOptions = {
     staleTime: 120000,
     refetchOnWindowFocus: true,
     refetchOnMount: "always" as const,
     retry: 2,
-    enabled: Boolean(auth.data),
+    enabled: Boolean(auth.data) && (period !== "custom" || Boolean(customFrom && customTo && customFrom <= customTo)),
   };
   const dash = trpc.business.dashboard.useQuery(range, {
     ...queryOptions,
@@ -2395,15 +2437,7 @@ export default function Home() {
                     clientes y compromisos juntos.
                   </p>
                 </div>
-                <select
-                  className="period-pill period-select"
-                  value={period}
-                  onChange={e => setPeriod(e.target.value as typeof period)}
-                >
-                  {periodOptions.map(option => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
+                <PeriodSelector period={period} setPeriod={setPeriod} customFrom={customFrom} customTo={customTo} setCustomFrom={setCustomFrom} setCustomTo={setCustomTo} ariaLabel="Seleccionar período del resumen" />
               </div>
               <div className="metrics-grid">
                 <MetricCard
@@ -2605,7 +2639,7 @@ export default function Home() {
                   </button>
                 </section>
               </div>
-              <ChartsView data={data} period={period} setPeriod={setPeriod} embedded />
+              <ChartsView data={data} period={period} setPeriod={setPeriod} customFrom={customFrom} customTo={customTo} setCustomFrom={setCustomFrom} setCustomTo={setCustomTo} embedded />
             </>
           )}
           {active === "sales" && (
@@ -2666,6 +2700,10 @@ export default function Home() {
               expenses={expenseRows}
               period={period}
               setPeriod={setPeriod}
+              customFrom={customFrom}
+              customTo={customTo}
+              setCustomFrom={setCustomFrom}
+              setCustomTo={setCustomTo}
               onAdd={() => open("expense", { isAdvertising: true })}
               onEdit={item => open("expense", item)}
               onDone={refresh}
@@ -2749,7 +2787,7 @@ export default function Home() {
   );
 }
 
-function ChartsView({ data, period, setPeriod, embedded = false }: { data: any; period: PeriodKey; setPeriod?: (period: PeriodKey) => void; embedded?: boolean }) {
+function ChartsView({ data, period, setPeriod, customFrom, customTo, setCustomFrom, setCustomTo, embedded = false }: { data: any; period: PeriodKey; setPeriod?: (period: PeriodKey) => void; customFrom?: string; customTo?: string; setCustomFrom?: (value: string) => void; setCustomTo?: (value: string) => void; embedded?: boolean }) {
   const rawDaily = (data?.daily ?? []).map((row: any) => ({
     ...row,
     label: dateLabel(row.day),
@@ -2790,7 +2828,7 @@ function ChartsView({ data, period, setPeriod, embedded = false }: { data: any; 
           </p>
         </div>
         <span className="period-pill">
-          Período: {periodLabel(period)}
+          Período: {periodLabel(period, customFrom, customTo)}
         </span>
       </div>}
       {!embedded && <div className="advanced-grid chart-kpis">
@@ -2824,7 +2862,7 @@ function ChartsView({ data, period, setPeriod, embedded = false }: { data: any; 
           icon={Package}
         />
       </div>}
-      {embedded && <div className="section-header compact-header"><div><span className="eyebrow">lectura cuantitativa · período seleccionado</span><h3>Gráficos del negocio</h3></div><select className="period-pill period-select" value={period} onChange={e => setPeriod?.(e.target.value as PeriodKey)} aria-label="Seleccionar período de gráficos">{periodOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>}
+      {embedded && <div className="section-header compact-header"><div><span className="eyebrow">lectura cuantitativa · período seleccionado</span><h3>Gráficos del negocio</h3></div><PeriodSelector period={period} setPeriod={setPeriod || (() => undefined)} customFrom={customFrom || ""} customTo={customTo || ""} setCustomFrom={setCustomFrom || (() => undefined)} setCustomTo={setCustomTo || (() => undefined)} ariaLabel="Seleccionar período de gráficos" /></div>}
       <div className="main-grid charts-layout">
         <section className="panel chart-panel">
           <SectionHeader
@@ -3883,6 +3921,10 @@ function AdsView({
   expenses,
   period,
   setPeriod,
+  customFrom,
+  customTo,
+  setCustomFrom,
+  setCustomTo,
   onAdd,
   onEdit,
   onDone,
@@ -3892,6 +3934,10 @@ function AdsView({
   expenses?: any[];
   period: PeriodKey;
   setPeriod: (value: PeriodKey) => void;
+  customFrom: string;
+  customTo: string;
+  setCustomFrom: (value: string) => void;
+  setCustomTo: (value: string) => void;
   onAdd: () => void;
   onEdit: (item: any) => void;
   onDone: () => void;
@@ -3933,13 +3979,14 @@ function AdsView({
     .sort((a: any, b: any) => a.date.localeCompare(b.date));
   const currentDay = dateKeyInArgentina();
   const currentMonth = currentDay.slice(0, 7);
-  let from = currentDay;
+  let from = period === "custom" ? customFrom : currentDay;
+  const selectedEnd = period === "custom" ? customTo : currentDay;
   if (period === "7d") from = shiftDateKey(currentDay, -6);
   else if (period === "30d") from = shiftDateKey(currentDay, -29);
   else if (period === "month") from = `${currentMonth}-01`;
   else if (period === "quarter") from = shiftDateKey(currentDay, -89);
   else if (period === "all") from = allDaily[0]?.date || currentDay;
-  const selectedDaily = allDaily.filter(row => row.date >= from && row.date <= currentDay);
+  const selectedDaily = allDaily.filter(row => row.date >= from && row.date <= selectedEnd);
   const selectedTotal = selectedDaily.reduce((sum, row) => sum + row.spend, 0);
   const total = allDaily.reduce((sum, row) => sum + row.spend, 0);
   const monthTotal = allDaily
@@ -3956,7 +4003,7 @@ function AdsView({
     }
     const firstDay = new Date(`${from}T12:00:00Z`).getUTCDay();
     let cursor = shiftDateKey(from, -((firstDay + 6) % 7));
-    while (cursor <= currentDay) {
+    while (cursor <= selectedEnd) {
       chartRows.push({ date: cursor, label: `Sem. ${dateLabel(cursor)}`, spend: byWeek.get(cursor) || 0 });
       cursor = shiftDateKey(cursor, 7);
     }
@@ -3972,7 +4019,7 @@ function AdsView({
       spend,
     }));
   } else {
-    for (let cursor = from; cursor <= currentDay; cursor = shiftDateKey(cursor, 1)) {
+    for (let cursor = from; cursor <= selectedEnd; cursor = shiftDateKey(cursor, 1)) {
       chartRows.push({
         date: cursor,
         label: dateLabel(cursor),
@@ -3985,7 +4032,9 @@ function AdsView({
     : period === "all"
       ? "Totales por mes · últimos 12 meses"
       : "Importe por día calendario";
-  const detailRows = [...allDaily].reverse();
+  const selectedAdvertisingExpenses = period === "custom" && customFrom && customTo
+    ? advertisingExpenses.filter((row: any) => String(row.expenseDate).slice(0, 10) >= customFrom && String(row.expenseDate).slice(0, 10) <= customTo)
+    : advertisingExpenses;
   return (
     <>
       <div className="view-intro">
@@ -3995,9 +4044,7 @@ function AdsView({
           <p className="muted">Cargá cada gasto real y revisá su evolución. Las cargas nuevas quedan en Gastos de Finanzas; no hay sincronización ni panel de campañas.</p>
         </div>
         <div className="view-actions">
-          <select className="period-pill period-select" value={period} onChange={e => setPeriod(e.target.value as PeriodKey)} aria-label="Período de publicidad">
-            {periodOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </select>
+          <PeriodSelector period={period} setPeriod={setPeriod} customFrom={customFrom} customTo={customTo} setCustomFrom={setCustomFrom} setCustomTo={setCustomTo} ariaLabel="Período de publicidad" />
           <button className="button primary" onClick={onAdd}><Plus size={17} /> Cargar gasto</button>
         </div>
       </div>
@@ -4010,7 +4057,7 @@ function AdsView({
       <div className="finance-cards">
         <div className="finance-stat"><span>Ads acumulado</span><strong>{money(total)}</strong><small>Todo el histórico</small></div>
         <div className="finance-stat"><span>Este mes</span><strong>{money(monthTotal)}</strong><small>Mes calendario actual</small></div>
-        <div className="finance-stat"><span>Período seleccionado</span><strong>{money(selectedTotal)}</strong><small>{periodLabel(period)}</small></div>
+        <div className="finance-stat"><span>Período seleccionado</span><strong>{money(selectedTotal)}</strong><small>{periodLabel(period, customFrom, customTo)}</small></div>
       </div>
       <section className="panel chart-panel">
         <div className="section-header compact-header"><div><span className="eyebrow">ritmo de inversión</span><h3>{period === "quarter" ? "Gasto semanal en Ads" : period === "all" ? "Gasto mensual en Ads" : "Gasto diario en Ads"}</h3></div><small className="muted">{chartNote}</small></div>
@@ -4031,7 +4078,7 @@ function AdsView({
       <section className="panel table-panel">
         <SectionHeader eyebrow="detalle editable" title="Gastos manuales registrados" action="Cargar gasto" onAction={onAdd} />
         <div className="table-scroll"><table><thead><tr><th>Fecha</th><th>Detalle</th><th>Tipo</th><th>Monto</th><th></th></tr></thead><tbody>
-          {advertisingExpenses.length ? advertisingExpenses.sort((a: any, b: any) => String(b.expenseDate).localeCompare(String(a.expenseDate)) || Number(b.id) - Number(a.id)).map((row: any) => <tr key={row.id}>
+          {selectedAdvertisingExpenses.length ? selectedAdvertisingExpenses.sort((a: any, b: any) => String(b.expenseDate).localeCompare(String(a.expenseDate)) || Number(b.id) - Number(a.id)).map((row: any) => <tr key={row.id}>
             <td>{dateLabel(row.expenseDate)}</td>
             <td><strong>Publicidad</strong><small>{row.platform || row.campaign || "Meta Ads manual"}</small></td>
             <td><span className="soft-tag">Meta Ads</span></td>
