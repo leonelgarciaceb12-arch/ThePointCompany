@@ -589,12 +589,19 @@ export async function getDashboard(from?: string, to?: string) {
       ? and(gte(sales.saleDate, from), lt(sales.saleDate, to))
       : undefined;
   const publicAdWhere = sql`(
-    lower(coalesce(${expenses.category}, '')) like '%publicidad%'
-    or lower(coalesce(${expenses.type}, '')) like '%publicitario%'
-    or lower(coalesce(${expenses.type}, '')) like '%meta ads%'
-    or lower(coalesce(${expenses.platform}, '')) like '%meta ads%'
-    or lower(coalesce(${expenses.description}, '')) like '%meta ads%'
-  ) and lower(coalesce(${expenses.category}, '')) not like '%publicista%'`;
+    (
+      lower(coalesce(${expenses.category}, '')) like '%publicidad%'
+      or lower(coalesce(${expenses.category}, '')) like '%rdads%'
+      or lower(coalesce(${expenses.type}, '')) like '%publicitario%'
+      or lower(coalesce(${expenses.type}, '')) like '%meta ads%'
+      or lower(coalesce(${expenses.type}, '')) like '%rdads%'
+      or lower(coalesce(${expenses.platform}, '')) like '%meta ads%'
+      or lower(coalesce(${expenses.platform}, '')) like '%rdads%'
+      or lower(coalesce(${expenses.description}, '')) like '%meta ads%'
+      or lower(coalesce(${expenses.description}, '')) like '%rdads%'
+    )
+    and lower(coalesce(${expenses.category}, '')) not like '%publicista%'
+  )`;
   const expenseWhere =
     from && to
       ? and(gte(expenses.expenseDate, from), lt(expenses.expenseDate, to), sql`not ${publicAdWhere}`)
