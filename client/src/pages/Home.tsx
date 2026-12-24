@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
+import { getInventoryCapitalBreakdown } from "@/lib/inventoryCapital";
 
 const money = (value: unknown, currency = "USD") =>
   `${currency === "USD" ? "US$" : "$"}${Number(value ?? 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -2228,6 +2229,10 @@ export default function Home() {
   };
   const data = dash.data;
   const inventoryRows = allProducts.data ?? [];
+  const inventoryCapital = useMemo(
+    () => getInventoryCapitalBreakdown(inventoryRows),
+    [inventoryRows]
+  );
   const salesRows = sales.data ?? [];
   const customerRows = customers.data ?? [];
   const expenseRows = expenses.data ?? [];
@@ -2544,6 +2549,53 @@ export default function Home() {
                   icon={LineChartIcon}
                 />
               </div>
+              <section className="panel capital-panel">
+                <SectionHeader
+                  eyebrow="capital inmovilizado · stock actual"
+                  title="Cómo se distribuye por rubro"
+                />
+                <p className="muted capital-intro">
+                  Valorizado al costo de compra registrado. La proporción se calcula sobre el capital con costo conocido y no cambia con el período de ventas.
+                </p>
+                {inventoryCapital.categories.length > 0 ? (
+                  <div className="capital-list">
+                    {inventoryCapital.categories.map(row => (
+                      <div className="capital-row" key={row.category}>
+                        <div className="capital-row-head">
+                          <div>
+                            <strong>{row.category}</strong>
+                            <small>{number(row.units)} unidades · {row.products} productos</small>
+                          </div>
+                          <div className="capital-values">
+                            <strong>{money(row.capital)}</strong>
+                            <small>{row.percentage.toFixed(1)}%</small>
+                          </div>
+                        </div>
+                        <div className="capital-track" aria-label={`${row.category}: ${row.percentage.toFixed(1)}% del capital valorizado`}>
+                          <span style={{ width: `${row.percentage}%` }} />
+                        </div>
+                        {row.unvaluedUnits > 0 && (
+                          <small className="capital-unvalued-inline">
+                            {number(row.unvaluedUnits)} unidades de este rubro sin costo registrado
+                          </small>
+                        )}
+                      </div>
+                    ))}
+                    <div className="capital-total">
+                      <span>Capital valorizado</span>
+                      <strong>{money(inventoryCapital.totalCapital)}</strong>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="empty-state compact-empty"><Package size={18} /><p>No hay stock actual para valorizar.</p></div>
+                )}
+                {inventoryCapital.unvaluedUnits > 0 && (
+                  <div className="data-note capital-note">
+                    <strong>Hay stock sin costo valorizable</strong>
+                    <small>{number(inventoryCapital.unvaluedUnits)} unidades en {inventoryCapital.unvaluedProducts} productos no se incluyen en el capital ni en los porcentajes. Completá el costo de compra para incorporarlos.</small>
+                  </div>
+                )}
+              </section>
               <div className="main-grid">
                 <section className="panel action-panel">
                   <SectionHeader
@@ -2680,6 +2732,7 @@ export default function Home() {
           {active === "customers" && (
             <CustomersView
               customers={customers.data ?? []}
+              sales={sales.data ?? []}
               onEdit={item => open("customer", item)}
               onDone={refresh}
             />
@@ -3496,14 +3549,17 @@ function InventoryView({
 }
 function CustomersView({
   customers,
+  sales,
   onEdit,
   onDone,
 }: {
   customers: any[];
+  sales: any[];
   onEdit: (item: any) => void;
   onDone: () => void;
 }) {
   const [customerSearch, setCustomerSearch] = useState("");
+  const [purchaseCustomer, setPurchaseCustomer] = useState<any | null>(null);
   const normalizedSearch = customerSearch.trim().toLocaleLowerCase("es-AR");
   const visibleCustomers = customers.filter(customer =>
     `${customer.name} ${customer.phone || ""}`
@@ -3562,6 +3618,10 @@ function CustomersView({
             </thead>
             <tbody>
               {visibleCustomers.map(c => {
+                const customerPurchases = sales
+                  .filter(sale => String(sale.customerId) === String(c.id))
+                  .slice()
+                  .sort((a, b) => new Date(b.saleDate).getTime() - new Date(a.saleDate).getTime());
                 const days = c.lastPurchase
                   ? Math.max(
                       0,
@@ -3581,7 +3641,15 @@ function CustomersView({
                       <strong>{c.name}</strong>
                       <small>{c.phone || "Sin teléfono"}</small>
                     </td>
-                    <td>{c.purchases}</td>
+                    <td>
+                      <button
+                        className="purchase-history-button"
+                        onClick={() => setPurchaseCustomer(c)}
+                        aria-label={`Ver ${customerPurchases.length} compras de ${c.name}`}
+                      >
+                        Compras <span>{customerPurchases.length}</span>
+                      </button>
+                    </td>
                     <td>{money(c.spent)}</td>
                     <td className="positive">{money(c.profit)}</td>
                     <td>{dateLabel(c.lastPurchase)}</td>
@@ -3626,6 +3694,40 @@ function CustomersView({
           )}
         </div>
       </div>
+      {purchaseCustomer && (
+        <Modal title={`Compras de ${purchaseCustomer.name}`} onClose={() => setPurchaseCustomer(null)} wide>
+          <div className="purchase-history">
+            {sales
+              .filter(sale => String(sale.customerId) === String(purchaseCustomer.id))
+              .slice()
+              .sort((a, b) => new Date(b.saleDate).getTime() - new Date(a.saleDate).getTime())
+              .map(sale => (
+                <article className="purchase-card" key={sale.id}>
+                  <div className="purchase-card-head">
+                    <div>
+                      <strong>{dateLabel(sale.saleDate)}</strong>
+                      <span className={`status-tag ${sale.status === "paid" ? "ok" : "warn"}`}>
+                        {sale.status === "paid" ? "Pagada" : "Pendiente"}
+                      </span>
+                    </div>
+                    <b>{money(sale.total)}</b>
+                  </div>
+                  <ul>
+                    {(sale.items ?? []).map((item: any, index: number) => (
+                      <li key={`${sale.id}-${index}`}>
+                        <span>{item.description}{item.flavorName ? ` · ${item.flavorName}` : ""}</span>
+                        <small>{number(item.quantity)} ×</small>
+                      </li>
+                    ))}
+                  </ul>
+                </article>
+              ))}
+            {sales.filter(sale => String(sale.customerId) === String(purchaseCustomer.id)).length === 0 && (
+              <div className="empty-state compact-empty"><ShoppingCart size={18} /><p>Este cliente todavía no tiene compras registradas.</p></div>
+            )}
+          </div>
+        </Modal>
+      )}
     </>
   );
 }
